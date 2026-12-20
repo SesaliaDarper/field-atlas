@@ -1,0 +1,27 @@
+# Build products and portable archives
+/release-*/
+/*.exe
+/*.zip
+/*-results.txt
+/brand/
+/.test-*/
+/.smoke-*/
+/.release-check-*/
+
+# Downloaded map sources are reproducible, not runtime dependencies
+/data/sources/*.svg
+/data/sources/*-render.html
+/data/sources/*-edge.log
+/data/sources/labs-tiles/
+
+# Local/private configuration
+.vs/
+.vscode/
+*.user
+*.suo
+*.tmp
+.env
+.env.*
+settings.json
+Thumbs.db
+Desktop.ini

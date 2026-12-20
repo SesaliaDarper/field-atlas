@@ -1,0 +1,32 @@
+name: Windows portable build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test portable package
+        shell: powershell
+        run: ./package.ps1
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Field-Atlas-Windows
+          path: TarkovLocator-Windows-*.zip
+          if-no-files-found: error
+      - name: Upload validation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Test-reports
+          path: release-*/*-results.txt
+          if-no-files-found: ignore

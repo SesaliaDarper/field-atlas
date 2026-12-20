@@ -1,0 +1,438 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace TarkovLocator
+{
+    public sealed class MapCanvas : Control
+    {
+        private Image mapImage;
+        private MapDefinition map;
+        private PositionFix fix;
+        private double zoom = 1;
+        private PointF pan;
+        private Point lastMouse;
+        private Point mouseDown;
+        private bool dragging;
+        private bool moved;
+        private PointLayers layers;
+        private bool showPointNames;
+        private bool showExtractNames = true;
+        private string activeTaskId;
+        private ProjectedPoint focusedObjective;
+        private ProjectedPoint viewAnchor;
+        private int focusedObjectiveNumber;
+        private IList<ProjectedPoint> mapPoints = new ProjectedPoint[0];
+        private readonly List<PointHit> pointHits = new List<PointHit>();
+        private readonly List<PointLabel> pointLabels = new List<PointLabel>();
+        private readonly Font labelFont = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Bold);
+        private readonly Font compactLabelFont = new Font("Microsoft YaHei UI", 7.75f, FontStyle.Bold);
+        private static readonly Color ExitLabelColor = Color.FromArgb(155, 244, 208);
+        private static readonly Color LabelInkShadow = Color.FromArgb(12, 18, 22);
+        private readonly ToolTip pointTip = new ToolTip { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 15000, ReshowDelay = 100 };
+        private ProjectedPoint hoveredPoint;
+        private sealed class PointHit { public ProjectedPoint Point; public float X, Y, AnchorX, AnchorY; public int Number; }
+        public event Action<ProjectedPoint> ObjectiveClicked;
+        private sealed class PointLabel { public PointHit Hit; public Rectangle Box; public string Text; }
+        public bool Follow = true;
+        public bool Compact { get; set; }
+        internal PointF? RenderedPlayerCenter { get; private set; }
+        public string ImageError = "";
+        public string EmptyMessage;
+        public MapCanvas()
+        {
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            BackColor = Color.FromArgb(10, 17, 23);
+            ForeColor = Color.FromArgb(170, 191, 205);
+            TabStop = true;
+        }
+        public void LoadMap(MapDefinition value, string dataDir)
+        {
+            if (mapImage != null) { mapImage.Dispose(); mapImage = null; }
+            map = value; ImageError = "";
+            try
+            {
+                if (map != null) using (Image source = Image.FromFile(Path.Combine(dataDir, map.image))) mapImage = new Bitmap(source);
+            }
+            catch (Exception ex) { ImageError = "底图加载失败：" + ex.Message; }
+            ResetView();
+        }
+        public void SetFix(PositionFix value)
+        {
+            if (fix != value && Compact && value != null && map != null && map.Contains(value))
+            { pan = PointF.Empty; viewAnchor = null; }
+            fix = value; Invalidate();
+        }
+        public void SetPoints(IList<ProjectedPoint> points) { mapPoints = points; ResetPointHits(); Invalidate(); }
+        public void SetLayers(PointLayers value, bool names, bool extractNames) { layers = value; showPointNames = names; showExtractNames = extractNames; ResetPointHits(); Invalidate(); }
+        public void SetActiveTask(string id)
+        {
+            if (activeTaskId == id) return;
+            activeTaskId = id; ClearObjectiveFocus();
+        }
+        public void ClearObjectiveFocus() { if (viewAnchor != null) pan = PointF.Empty; focusedObjective = viewAnchor = null; ResetPointHits(); Invalidate(); }
+        public void CenterPlayer() { viewAnchor = null; pan = PointF.Empty; if (!Compact) zoom = Math.Max(1.1, zoom); ResetPointHits(); Invalidate(); }
+        public void FocusObjective(ProjectedPoint point, int number)
+        { viewAnchor = point; pan = PointF.Empty; zoom = Math.Max(1.65, Math.Min(zoom, 4)); HighlightObjective(point, number); }
+        public void HighlightObjective(ProjectedPoint point, int number)
+        { focusedObjective = point; focusedObjectiveNumber = number; ResetPointHits(); Invalidate(); }
+        private void ResetPointHits() { pointHits.Clear(); pointLabels.Clear(); pointTip.Hide(this); ClearHover(); }
+        private void ClearHover() { if (hoveredPoint != null) { hoveredPoint = null; pointTip.SetToolTip(this, null); Cursor = Cursors.Default; } }
+        public void ResetView() { zoom = 1; pan = PointF.Empty; viewAnchor = null; ResetPointHits(); Invalidate(); }
+        public void ZoomBy(double factor) { zoom = Math.Max(0.4, Math.Min(18, zoom * factor)); ResetPointHits(); Invalidate(); }
+        internal int RenderedPointCount { get { return pointHits.Count; } }
+        internal int RenderedLabelCount { get; private set; }
+        internal int RenderedExtractLabelCount { get; private set; }
+        internal int RenderedTaskPointCount { get { return pointHits.Count(p => p.Point.Layer.Flag == PointLayers.Quest); } }
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); ZoomBy(e.Delta > 0 ? 1.2 : 1 / 1.2); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e); Focus();
+            if (e.Button == MouseButtons.Left) { dragging = true; moved = false; mouseDown = lastMouse = e.Location; Capture = true; }
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (dragging)
+            {
+                moved = moved || Math.Abs(e.X - mouseDown.X) + Math.Abs(e.Y - mouseDown.Y) > 4;
+                if (moved) { ClearHover(); pan.X += e.X - lastMouse.X; pan.Y += e.Y - lastMouse.Y; lastMouse = e.Location; Invalidate(); }
+                return;
+            }
+            PointHit hit = NearestPoint(e.Location);
+            ProjectedPoint point = hit == null ? null : hit.Point;
+            if (point != hoveredPoint)
+            {
+                hoveredPoint = point; Cursor = point == null ? Cursors.Default : Cursors.Hand;
+                pointTip.SetToolTip(this, point == null ? null : point.Point.Description(point.Layer));
+            }
+        }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); ClearHover(); }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (!dragging || e.Button != MouseButtons.Left) return;
+            dragging = false; Capture = false;
+            if (moved) return;
+            PointHit hit = NearestPoint(e.Location);
+            if (hit == null) return;
+            if (hit.Number > 0 && ObjectiveClicked != null) { ObjectiveClicked(hit.Point); return; }
+            // A single popup also lets the user inspect markers at overlapping positions.
+            ContextMenuStrip details = new ContextMenuStrip();
+            foreach (PointHit candidate in pointHits.Where(v => DistanceSquared(hit.X, hit.Y, v.X, v.Y) <= 81).Reverse().Take(16))
+            {
+                MapPoint point = candidate.Point.Point;
+                ToolStripMenuItem entry = new ToolStripMenuItem(candidate.Point.Layer.Title + " · " + point.name.Replace("&", "&&"));
+                string description = point.Description(candidate.Point.Layer);
+                entry.Click += delegate { pointTip.Show(description, this, e.X + 14, e.Y + 16, 14000); };
+                details.Items.Add(entry);
+            }
+            if (details.Items.Count == 1)
+            {
+                details.Dispose(); pointTip.Show(hit.Point.Point.Description(hit.Point.Layer), this, e.X + 14, e.Y + 16, 14000);
+            }
+            else
+            {
+                details.Closed += delegate { if (!IsDisposed) BeginInvoke((Action)details.Dispose); };
+                details.Show(this, e.Location);
+            }
+        }
+        private PointHit NearestPoint(Point location)
+        {
+            for (int n = pointLabels.Count - 1; n >= 0; n--) if (pointLabels[n].Box.Contains(location)) return pointLabels[n].Hit;
+            PointHit best = null; float distance = 12 * 12;
+            foreach (PointHit hit in pointHits)
+            {
+                float d = DistanceSquared(location.X, location.Y, hit.X, hit.Y);
+                if (d <= distance) { best = hit; distance = d; }
+            }
+            return best;
+        }
+        private static float DistanceSquared(float x1, float y1, float x2, float y2)
+        { float dx = x1 - x2, dy = y1 - y2; return dx * dx + dy * dy; }
+        protected override void OnMouseDoubleClick(MouseEventArgs e) { base.OnMouseDoubleClick(e); ResetView(); }
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        { base.OnMouseCaptureChanged(e); if (!Capture) dragging = false; }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            pointHits.Clear(); pointLabels.Clear(); RenderedLabelCount = RenderedExtractLabelCount = 0; RenderedPlayerCenter = null;
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = dragging ? InterpolationMode.Low : InterpolationMode.HighQualityBilinear;
+            int gridStep = Compact ? 34 : 52;
+            using (Pen grid = new Pen(Color.FromArgb(Compact ? 13 : 23, 161, 179, 201)))
+            {
+                for (int x = gridStep / 2; x < Width; x += gridStep) g.DrawLine(grid, x, 0, x, Height);
+                for (int y = gridStep / 2; y < Height; y += gridStep) g.DrawLine(grid, 0, y, Width, y);
+            }
+            if (map == null || mapImage == null)
+            {
+                int cy = Height / 2;
+                BrandMark.Paint(g, new Rectangle(Width / 2 - 24, cy - 64, 48, 48), true);
+                TextRenderer.DrawText(g, "尚未选定地图", labelFont, new Rectangle(8, cy - 11, Math.Max(0, Width - 16), 23), Color.FromArgb(228, 238, 245), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(g, String.IsNullOrEmpty(ImageError) ? EmptyMessage ?? "从上方选一张地图，或用原生截图定位" : ImageError, Font, new Rectangle(16, cy + 14, Math.Max(0, Width - 32), 70), ForeColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak);
+                return;
+            }
+            double scale = (Compact && fix != null && map.Contains(fix) ? Math.Max((double)Width / mapImage.Width, (double)Height / mapImage.Height) : Math.Min((double)Width / mapImage.Width, (double)Height / mapImage.Height)) * zoom;
+            double w = mapImage.Width * scale, h = mapImage.Height * scale;
+            double ox = (Width - w) / 2 + pan.X, oy = (Height - h) / 2 + pan.Y;
+            double[] uv = fix == null ? null : map.ToUV(fix.X, fix.Z);
+            bool inside = fix != null && map.Contains(fix);
+            if (viewAnchor != null && zoom > 1.01) { ox = Width / 2.0 - viewAnchor.U * w + pan.X; oy = Height / 2.0 - viewAnchor.V * h + pan.Y; }
+            else if (inside && (Compact || (Follow && zoom > 1.01))) { ox = Width / 2.0 - uv[0] * w + pan.X; oy = Height / 2.0 - uv[1] * h + pan.Y; }
+            g.DrawImage(mapImage, new RectangleF((float)ox, (float)oy, (float)w, (float)h));
+            if (!Compact) DrawScale(g, w, h);
+            PointF? player = inside ? (PointF?)new PointF((float)(ox + uv[0] * w), (float)(oy + uv[1] * h)) : null;
+            PaintPoints(g, ox, oy, w, h, player);
+            if (fix == null) return;
+            if (!inside)
+            {
+                Banner(g, "截图坐标超出所选地图边界", Color.FromArgb(230, 120, 64, 24));
+                return;
+            }
+            float px = player.Value.X, py = player.Value.Y;
+            RenderedPlayerCenter = player;
+            if (fix.HasDirection)
+            {
+                double[] ahead = map.ToUV(fix.X + fix.ForwardX, fix.Z + fix.ForwardZ);
+                double dx = (ahead[0] - uv[0]) * w, dy = (ahead[1] - uv[1]) * h;
+                double len = Math.Sqrt(dx * dx + dy * dy);
+                if (len > 1e-12)
+                {
+                    float vx = (float)(dx / len), vy = (float)(dy / len);
+                    PointF[] cone = { new PointF(px, py), new PointF(px + vx * 62 - vy * 24, py + vy * 62 + vx * 24), new PointF(px + vx * 62 + vy * 24, py + vy * 62 - vx * 24) };
+                    using (Brush b = new SolidBrush(Color.FromArgb(92, 58, 230, 185))) g.FillPolygon(b, cone);
+                    using (Pen p = new Pen(Color.FromArgb(170, 105, 255, 220), 2)) g.DrawLine(p, px, py, px + vx * 44, py + vy * 44);
+                }
+            }
+            using (Brush shadow = new SolidBrush(Color.FromArgb(175, 0, 0, 0))) g.FillEllipse(shadow, px - 13, py - 13, 26, 26);
+            using (Pen ring = new Pen(Color.White, 2)) g.DrawEllipse(ring, px - 9, py - 9, 18, 18);
+            using (Brush dot = new SolidBrush(Color.FromArgb(74, 244, 190))) g.FillEllipse(dot, px - 6, py - 6, 12, 12);
+            if (!Compact) TextRenderer.DrawText(g, "截图位置", Font, new Point((int)px + 14, (int)py - 10), Color.White, Color.FromArgb(27, 36, 42));
+        }
+        private void DrawScale(Graphics g, double drawnWidth, double drawnHeight)
+        {
+            if (Width < 245 || Height < 140 || drawnWidth <= 0 || drawnHeight <= 0) return;
+            double[] origin = map.ToUV(0, 0), unitX = map.ToUV(1, 0), unitZ = map.ToUV(0, 1);
+            double a = (unitX[0] - origin[0]) * drawnWidth, b = (unitZ[0] - origin[0]) * drawnWidth;
+            double c = (unitX[1] - origin[1]) * drawnHeight, d = (unitZ[1] - origin[1]) * drawnHeight;
+            double determinant = a * d - b * c;
+            double pxPerUnit = Math.Abs(determinant) / Math.Sqrt(d * d + c * c);
+            if (pxPerUnit < .00001 || Double.IsNaN(pxPerUnit) || Double.IsInfinity(pxPerUnit)) return;
+            double goal = 62 / pxPerUnit;
+            double power = Math.Pow(10, Math.Floor(Math.Log10(goal)));
+            double units = (goal / power >= 5 ? 5 : goal / power >= 2 ? 2 : 1) * power;
+            float px = (float)(units * pxPerUnit);
+            float x = Width - px - 13, y = Height - 10;
+            using (Pen outline = new Pen(Color.FromArgb(209, 13, 17, 23), 3))
+            using (Pen bar = new Pen(Color.FromArgb(212, DesktopStyle.Accent), 1))
+            {
+                foreach (Pen pen in new[] { outline, bar })
+                {
+                    g.DrawLine(pen, x, y, x + px, y);
+                    g.DrawLine(pen, x, y - 4, x, y);
+                    g.DrawLine(pen, x + px, y - 4, x + px, y);
+                }
+            }
+            string label = units.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " u";
+            TextRenderer.DrawText(g, label, compactLabelFont, new Rectangle(Width - 80, Height - 31, 66, 16), DesktopStyle.Accent, Color.FromArgb(20, 25, 34), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+        private void PaintPoints(Graphics g, double ox, double oy, double w, double h, PointF? player)
+        {
+            if (activeTaskId == null && layers == PointLayers.None) return;
+            int objectiveNumber = 0;
+            foreach (ProjectedPoint point in mapPoints)
+            {
+                int number = 0;
+                if (point.Layer.Flag == PointLayers.Quest)
+                {
+                    if (activeTaskId == null || !String.Equals(point.Point.taskId, activeTaskId, StringComparison.Ordinal)) continue;
+                    number = ++objectiveNumber;
+                }
+                else if ((layers & point.Layer.Flag) == 0 || (Compact && (point.Layer.Flag & (PointLayers.Extract | PointLayers.Transit)) == 0)) continue;
+                float x = (float)(ox + point.U * w), y = (float)(oy + point.V * h);
+                if (x < 0 || x >= Width || y < 0 || y >= Height) continue;
+                pointHits.Add(new PointHit { Point = point, X = x, Y = y, AnchorX = x, AnchorY = y, Number = number });
+            }
+            PlaceLabels(g, player);
+            Font textFont = Compact ? compactLabelFont : labelFont;
+            using (Pen halo = new Pen(Color.FromArgb(196, LabelInkShadow), 2.3f))
+            using (Pen line = new Pen(Color.White, 1f))
+            {
+                foreach (PointLabel label in pointLabels)
+                {
+                    Rectangle box = label.Box;
+                    Color tint = label.Hit.Point.Layer.Flag == PointLayers.Extract ? ExitLabelColor : label.Hit.Point.Layer.Color;
+                    PointF anchor = new PointF(label.Hit.X, label.Hit.Y);
+                    PointF end = NearestEdge(box, anchor);
+                    line.Color = Color.FromArgb(211, tint);
+                    g.DrawLine(halo, anchor, end);
+                    g.DrawLine(line, anchor, end);
+                }
+                foreach (PointLabel label in pointLabels)
+                {
+                    Color tint = label.Hit.Point.Layer.Flag == PointLayers.Extract ? ExitLabelColor : label.Hit.Point.Layer.Color;
+                    DrawOutlinedLabel(g, label, textFont, tint);
+                }
+            }
+            foreach (PointHit hit in pointHits.Where(p => p.Number == 0)) hit.Point.Layer.Draw(g, hit.X, hit.Y, hit.Point.Layer.Flag == PointLayers.Extract ? 7 : 5.5f);
+            if (activeTaskId != null) PaintObjectives(g);
+        }
+        private void PaintObjectives(Graphics g)
+        {
+            // Separate crowded numbered chips without changing their world coordinates.
+            var placed = new List<PointHit>();
+            var objectives = pointHits.Where(p => p.Number > 0).ToArray();
+            foreach (PointHit hit in objectives)
+            {
+                float distance = 0; bool found = false;
+                for (int ringIndex = 0; ringIndex <= 5 && !found; ringIndex++)
+                {
+                    distance = 22 * ringIndex;
+                    int samples = ringIndex == 0 ? 1 : 8 * ringIndex;
+                    for (int i = 0; i < samples; i++)
+                    {
+                        double angle = Math.PI * 2 * i / samples - Math.PI / 2;
+                        float x = Math.Max(13, Math.Min(Width - 13, hit.AnchorX + (float)Math.Cos(angle) * distance));
+                        float y = Math.Max(13, Math.Min(Height - 13, hit.AnchorY + (float)Math.Sin(angle) * distance));
+                        if (placed.Any(other => DistanceSquared(x, y, other.X, other.Y) < 20 * 20)) continue;
+                        hit.X = x; hit.Y = y; found = true; break;
+                    }
+                }
+                placed.Add(hit);
+            }
+            using (Brush shadow = new SolidBrush(Color.FromArgb(168, 13, 12, 23)))
+            using (Brush fill = new SolidBrush(DesktopStyle.Accent))
+            using (Brush selectedFill = new SolidBrush(Color.FromArgb(240, 232, 255)))
+            using (Pen ring = new Pen(Color.FromArgb(230, 203, 184, 252), 1.5f))
+            using (Pen tether = new Pen(Color.FromArgb(192, 203, 184, 252), 1.2f))
+            {
+                foreach (PointHit hit in objectives)
+                    if (DistanceSquared(hit.X, hit.Y, hit.AnchorX, hit.AnchorY) > 9)
+                    {
+                        g.DrawLine(tether, hit.AnchorX, hit.AnchorY, hit.X, hit.Y);
+                        g.FillEllipse(fill, hit.AnchorX - 2, hit.AnchorY - 2, 4, 4);
+                    }
+                foreach (PointHit hit in objectives.OrderBy(p => p.Point == focusedObjective ? 1 : 0))
+                {
+                    bool selected = hit.Point == focusedObjective && hit.Number == focusedObjectiveNumber;
+                    float r = selected ? 12 : 9;
+                    g.FillEllipse(shadow, hit.X - r - 3, hit.Y - r - 3, (r + 3) * 2, (r + 3) * 2);
+                    if (selected) g.DrawEllipse(ring, hit.X - r - 4, hit.Y - r - 4, (r + 4) * 2, (r + 4) * 2);
+                    g.FillEllipse(selected ? selectedFill : fill, hit.X - r, hit.Y - r, r * 2, r * 2);
+                    TextRenderer.DrawText(g, hit.Number.ToString(), labelFont, new Rectangle((int)hit.X - 11, (int)hit.Y - 9, 22, 18), Color.FromArgb(26, 20, 41), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                }
+            }
+        }
+        private const TextFormatFlags LabelFlags = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
+        private static void DrawOutlinedLabel(Graphics g, PointLabel label, Font font, Color color)
+        {
+            Rectangle text = Rectangle.Inflate(label.Box, -1, -1);
+            // TextRenderer keeps system font fallback for CJK exit names. Outline only the
+            // glyphs, not the whole bounding rectangle, so the terrain stays readable.
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (dx != 0 || dy != 0)
+                    {
+                        Rectangle outline = text;
+                        outline.Offset(dx, dy);
+                        TextRenderer.DrawText(g, label.Text, font, outline, LabelInkShadow, LabelFlags);
+                    }
+            TextRenderer.DrawText(g, label.Text, font, text, color, LabelFlags);
+        }
+        private static PointF NearestEdge(Rectangle rect, PointF point)
+        {
+            return new PointF(Math.Max(rect.Left, Math.Min(rect.Right - 1, point.X)), Math.Max(rect.Top, Math.Min(rect.Bottom - 1, point.Y)));
+        }
+        private void PlaceLabels(Graphics g, PointF? player)
+        {
+            Rectangle safe = Rectangle.Inflate(ClientRectangle, -3, -3);
+            if (safe.Width < 30 || safe.Height < 24) return;
+            PointF preferred = player ?? new PointF(Width / 2f, Height / 2f);
+            if (!ClientRectangle.Contains(Point.Round(preferred))) preferred = new PointF(Width / 2f, Height / 2f);
+            var used = new List<Rectangle>();
+            var occupied = pointHits.Select(h =>
+            {
+                int r = h.Number > 0 ? 12 : h.Point.Layer.Flag == PointLayers.Extract ? 7 : 5;
+                return new Rectangle((int)h.X - r, (int)h.Y - r, r * 2 + 1, r * 2 + 1);
+            }).ToList();
+            if (player.HasValue)
+            {
+                int x = (int)player.Value.X, y = (int)player.Value.Y;
+                used.Add(Compact ? new Rectangle(x - 21, y - 21, 42, 42) : new Rectangle(x - 16, y - 15, 83, 30));
+            }
+            var labeledExits = new Dictionary<string, List<PointHit>>(StringComparer.CurrentCultureIgnoreCase);
+            Font font = Compact ? compactLabelFont : labelFont;
+            // In the small window, favor nearby visible exits and cap text density rather
+            // than pushing labels to remote free space. Zooming separates adjacent exits.
+            int budget = Compact ? Math.Min(10, Math.Max(3, safe.Width * safe.Height / 10500)) : 80;
+            foreach (PointHit hit in pointHits.OrderByDescending(h => h.Point.Layer.Flag == PointLayers.Extract).ThenBy(h => DistanceSquared(h.X, h.Y, preferred.X, preferred.Y)))
+            {
+                bool extract = hit.Point.Layer.Flag == PointLayers.Extract;
+                if (pointLabels.Count >= budget) break;
+                if (hit.Number > 0 || (extract ? !showExtractNames : !showPointNames || Compact)) continue;
+                string name = hit.Point.Point.name;
+                if (String.IsNullOrWhiteSpace(name)) continue;
+                List<PointHit> same = null;
+                int mergeRadius = Compact ? 24 : 18;
+                if (extract && labeledExits.TryGetValue(name, out same) && same.Any(v => DistanceSquared(v.X, v.Y, hit.X, hit.Y) < mergeRadius * mergeRadius)) continue;
+                int limit = Compact ? Math.Min(180, Math.Max(95, safe.Width * 5 / 11)) : (extract ? 250 : 190);
+                Size measure = TextRenderer.MeasureText(g, name, font, new Size(limit, 50), LabelFlags);
+                int w = Math.Min(Math.Min(limit, safe.Width), measure.Width + 3), h = Math.Max(12, measure.Height + 2);
+                if (h > safe.Height) continue;
+                Rectangle best = FindLabelBox(hit, safe, w, h, used, occupied, extract);
+                if (best.IsEmpty) continue;
+                used.Add(best); pointLabels.Add(new PointLabel { Hit = hit, Box = best, Text = name });
+                if (extract)
+                {
+                    RenderedExtractLabelCount++;
+                    if (same == null) labeledExits.Add(name, same = new List<PointHit>());
+                    same.Add(hit);
+                }
+            }
+            RenderedLabelCount = pointLabels.Count;
+        }
+        private Rectangle FindLabelBox(PointHit hit, Rectangle safe, int w, int h, List<Rectangle> used, List<Rectangle> occupied, bool extract)
+        {
+            int x = (int)Math.Round(hit.X), y = (int)Math.Round(hit.Y), pad = extract ? 9 : 8;
+            var anchor = new PointF(hit.X, hit.Y);
+            Rectangle best = Rectangle.Empty;
+            double bestCost = Double.PositiveInfinity;
+            int maxLead = Compact ? 25 : 34;
+            for (int ring = 0; ring <= 2; ring++)
+            {
+                int gap = pad + ring * 5, shift = h / 2 + 2 + ring * 4;
+                int[] xOffsets = { gap, -w - gap, -w / 2, -w / 2, gap, -w - gap, gap, -w - gap };
+                int[] yOffsets = { -h / 2, -h / 2, gap, -h - gap, -h / 2 - shift, -h / 2 - shift, -h / 2 + shift, -h / 2 + shift };
+                for (int i = 0; i < xOffsets.Length; i++)
+                {
+                    int left = Math.Max(safe.Left, Math.Min(safe.Right - w, x + xOffsets[i]));
+                    int top = Math.Max(safe.Top, Math.Min(safe.Bottom - h, y + yOffsets[i]));
+                    var rect = new Rectangle(left, top, w, h);
+                    PointF end = NearestEdge(rect, anchor);
+                    float lead = DistanceSquared(anchor.X, anchor.Y, end.X, end.Y);
+                    if (lead < 36 || lead > maxLead * maxLead || occupied.Any(o => o.IntersectsWith(rect))) continue;
+                    Rectangle padded = Rectangle.Inflate(rect, 2, 1);
+                    if (used.Any(other => other.IntersectsWith(padded))) continue;
+                    double cost = lead + (i >= 2 ? 9 : 0) + ring * 4;
+                    if (cost < bestCost) { bestCost = cost; best = rect; }
+                }
+                if (bestCost <= gap * gap + 9) break;
+            }
+            return best;
+        }
+        private void Banner(Graphics g, string text, Color color)
+        {
+            Rectangle r = new Rectangle(10, 10, Math.Max(10, Width - 20), 36);
+            using (Brush b = new SolidBrush(color)) g.FillRectangle(b, r);
+            TextRenderer.DrawText(g, text, Font, r, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+        protected override void Dispose(bool disposing) { if (disposing) { if (mapImage != null) mapImage.Dispose(); pointTip.Dispose(); labelFont.Dispose(); compactLabelFont.Dispose(); } base.Dispose(disposing); }
+    }
+}

@@ -1,0 +1,409 @@
+{
+    "method":  "GDI+ Image.FromFile dimensions; four-corner affine checks",
+    "maps":  [
+                 {
+                     "id":  "customs",
+                     "width":  2048,
+                     "height":  1032,
+                     "bytes":  436850,
+                     "sha256":  "267A76805B7879431174C5AB9FD287E18FE8F783A5E2D3BAC4C6638A47BCE90A",
+                     "worldCornersUV":  [
+                                            [
+                                                698,
+                                                -307,
+                                                0,
+                                                0
+                                            ],
+                                            [
+                                                698,
+                                                237,
+                                                0,
+                                                1
+                                            ],
+                                            [
+                                                -372,
+                                                -307,
+                                                1,
+                                                0
+                                            ],
+                                            [
+                                                -372,
+                                                237,
+                                                1,
+                                                1
+                                            ]
+                                        ]
+                 },
+                 {
+                     "id":  "woods",
+                     "width":  2048,
+                     "height":  1975,
+                     "bytes":  520689,
+                     "sha256":  "49B5F160AED05E8ADE1AC837DB3801DFE70FF2E00991E509084E51A8638C572C",
+                     "worldCornersUV":  [
+                                            [
+                                                646,
+                                                -914,
+                                                0,
+                                                0
+                                            ],
+                                            [
+                                                646,
+                                                442,
+                                                0,
+                                                1
+                                            ],
+                                            [
+                                                -761,
+                                                -914,
+                                                1,
+                                                0
+                                            ],
+                                            [
+                                                -761,
+                                                442,
+                                                1,
+                                                1
+                                            ]
+                                        ]
+                 },
+                 {
+                     "id":  "interchange",
+                     "width":  2048,
+                     "height":  1720,
+                     "bytes":  373068,
+                     "sha256":  "8C5865CC5174DE34C38BD6270A31E97D7108763E615CCBEC09E5F015A2AFE1A9",
+                     "worldCornersUV":  [
+                                            [
+                                                598,
+                                                -442,
+                                                0,
+                                                0
+                                            ],
+                                            [
+                                                598,
+                                                426,
+                                                0,
+                                                1
+                                            ],
+                                            [
+                                                -433,
+                                                -442,
+                                                1,
+                                                0
+                                            ],
+                                            [
+                                                -433,
+                                                426,
+                                                1,
+                                                1
+                                            ]
+                                        ]
+                 },
+                 {
+                     "id":  "factory",
+                     "width":  2048,
+                     "height":  2211,
+                     "bytes":  89938,
+                     "sha256":  "4551FCA1E8B4787A310AE67AC46A75C02B6C7E06316CEAC5C4428F0A7E4D4FD2",
+                     "worldCornersUV":  [
+                                            [
+                                                77,
+                                                -64.5,
+                                                1,
+                                                0
+                                            ],
+                                            [
+                                                77,
+                                                67.4,
+                                                -1.1102230246251565E-16,
+                                                0
+                                            ],
+                                            [
+                                                -65.5,
+                                                -64.5,
+                                                1,
+                                                1
+                                            ],
+                                            [
+                                                -65.5,
+                                                67.4,
+                                                -1.1102230246251565E-16,
+                                                1
+                                            ]
+                                        ]
+                 },
+                 {
+                     "id":  "shoreline",
+                     "width":  2048,
+                     "height":  1356,
+                     "bytes":  606753,
+                     "sha256":  "19FD2CCE1EA48E5A0A39294A5A0B9095BDBBBEB4C75265E3FC1E0B21933D5769",
+                     "worldCornersUV":  [
+                                            [
+                                                504,
+                                                -415,
+                                                0,
+                                                0
+                                            ],
+                                            [
+                                                504,
+                                                618,
+                                                0,
+                                                1
+                                            ],
+                                            [
+                                                -1056,
+                                                -415,
+                                                1,
+                                                0
+                                            ],
+                                            [
+                                                -1056,
+                                                618,
+                                                1,
+                                                1
+                                            ]
+                                        ]
+                 },
+                 {
+                     "id":  "reserve",
+                     "width":  2048,
+                     "height":  1884,
+                     "bytes":  467181,
+                     "sha256":  "7A4C1ECED2C041A356C35BCD2560149E98A591601F0D697C107A2C3DC5D6166A",
+                     "worldCornersUV":  [
+                                            [
+                                                289,
+                                                -274,
+                                                -5.5511151231257827E-17,
+                                                0
+                                            ],
+                                            [
+                                                289,
+                                                272,
+                                                -5.5511151231257827E-17,
+                                                1
+                                            ],
+                                            [
+                                                -303,
+                                                -274,
+                                                1,
+                                                0
+                                            ],
+                                            [
+                                                -303,
+                                                272,
+                                                1,
+                                                1
+                                            ]
+                                        ]
+                 },
+                 {
+                     "id":  "lighthouse",
+                     "width":  2048,
+                     "height":  3331,
+                     "bytes":  697898,
+                     "sha256":  "ED3A15B3610587311D9E84C7B13E1625C4D0FCF8D303663BDB218EF44E6B7AB8",
+                     "worldCornersUV":  [
+                                            [
+                                                515,
+                                                -998,
+                                                0,
+                                                0
+                                            ],
+                                            [
+                                                515,
+                                                725,
+                                                0,
+                                                1
+                                            ],
+                                            [
+                                                -545,
+                                                -998,
+                                                1,
+                                                0
+                                            ],
+                                            [
+                                                -545,
+                                                725,
+                                                1,
+                                                1
+                                            ]
+                                        ]
+                 },
+                 {
+                     "id":  "streets",
+                     "width":  2048,
+                     "height":  2813,
+                     "bytes":  959278,
+                     "sha256":  "70B514F188E18619F586F6608E0C08EDAB1AA023B5A9251CB404D2B5483999C6",
+                     "worldCornersUV":  [
+                                            [
+                                                323,
+                                                -295,
+                                                0,
+                                                0
+                                            ],
+                                            [
+                                                323,
+                                                532,
+                                                0,
+                                                1
+                                            ],
+                                            [
+                                                -280,
+                                                -295,
+                                                1,
+                                                0
+                                            ],
+                                            [
+                                                -280,
+                                                532,
+                                                1,
+                                                1
+                                            ]
+                                        ]
+                 },
+                 {
+                     "id":  "groundzero",
+                     "width":  2048,
+                     "height":  2867,
+                     "bytes":  422523,
+                     "sha256":  "0C598D1705A4C16A542F2A7198371FC8033877AEFB464FBBDB2E53D2DDD00D6C",
+                     "worldCornersUV":  [
+                                            [
+                                                249,
+                                                -124,
+                                                0,
+                                                0
+                                            ],
+                                            [
+                                                249,
+                                                364,
+                                                0,
+                                                1
+                                            ],
+                                            [
+                                                -99,
+                                                -124,
+                                                1,
+                                                0
+                                            ],
+                                            [
+                                                -99,
+                                                364,
+                                                1,
+                                                1
+                                            ]
+                                        ]
+                 },
+                 {
+                     "id":  "labs",
+                     "width":  1024,
+                     "height":  1024,
+                     "bytes":  686978,
+                     "sha256":  "EEC2F774E2680731DF3057DF09699EAA299C1CDF5F855FEE09B7917B5D94471C",
+                     "tiles":  [
+                                   {
+                                       "x":  0,
+                                       "y":  0,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/0/0.png"
+                                   },
+                                   {
+                                       "x":  1,
+                                       "y":  0,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/1/0.png"
+                                   },
+                                   {
+                                       "x":  2,
+                                       "y":  0,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/2/0.png"
+                                   },
+                                   {
+                                       "x":  3,
+                                       "y":  0,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/3/0.png"
+                                   },
+                                   {
+                                       "x":  0,
+                                       "y":  1,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/0/1.png"
+                                   },
+                                   {
+                                       "x":  1,
+                                       "y":  1,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/1/1.png"
+                                   },
+                                   {
+                                       "x":  2,
+                                       "y":  1,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/2/1.png"
+                                   },
+                                   {
+                                       "x":  3,
+                                       "y":  1,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/3/1.png"
+                                   },
+                                   {
+                                       "x":  0,
+                                       "y":  2,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/0/2.png"
+                                   },
+                                   {
+                                       "x":  1,
+                                       "y":  2,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/1/2.png"
+                                   },
+                                   {
+                                       "x":  2,
+                                       "y":  2,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/2/2.png"
+                                   },
+                                   {
+                                       "x":  3,
+                                       "y":  2,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/3/2.png"
+                                   },
+                                   {
+                                       "x":  0,
+                                       "y":  3,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/0/3.png"
+                                   },
+                                   {
+                                       "x":  1,
+                                       "y":  3,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/1/3.png"
+                                   },
+                                   {
+                                       "x":  2,
+                                       "y":  3,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/2/3.png"
+                                   },
+                                   {
+                                       "x":  3,
+                                       "y":  3,
+                                       "status":  "ok",
+                                       "url":  "https://assets.tarkov.dev/maps/labs_v4/1st/2/3/3.png"
+                                   }
+                               ],
+                     "note":  "Tile CRS scale preserved: 256 source pixels per 175 Leaflet display pixels at zoom 2."
+                 }
+             ],
+    "validatedAtUtc":  "2026-12-19T19:20:08.8400172Z"
+}
