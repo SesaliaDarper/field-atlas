@@ -196,6 +196,7 @@ namespace TarkovLocator
             workArea.Dock = DockStyle.Fill; workArea.Margin = Padding.Empty; workArea.ColumnCount = 2; workArea.RowCount = 1;
             workArea.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); workArea.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 350));
             workArea.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); root.Controls.Add(workArea, 0, 4);
+            ResizeEnd += delegate { ResizeTaskSidebar(); };
             var mapFrame = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(1), BackColor = DesktopStyle.Border, Margin = Padding.Empty };
             mapFrame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             mapFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize)); mapFrame.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); mapFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -323,10 +324,18 @@ namespace TarkovLocator
             sourcesButton.Active = sourcePanelOpen;
             tasksButton.Active = showPanel || activeMissionId != null;
             sidebar.Visible = showPanel;
-            workArea.ColumnStyles[1].Width = showPanel ? 350 : 0;
+            ResizeTaskSidebar();
             layerButton.Visible = !compact;
             if (!compact) MinimumSize = FullMinimum;
             RefreshCompactBar();
+        }
+        private void ResizeTaskSidebar()
+        {
+            if (workArea.ColumnStyles.Count < 2) return;
+            int width = taskPanelOpen && !compact
+                ? Math.Max(300, Math.Min(410, (int)Math.Round(workArea.ClientSize.Width * 0.32)))
+                : 0;
+            if (Math.Abs(workArea.ColumnStyles[1].Width - width) > .5) workArea.ColumnStyles[1].Width = width;
         }
         private void RefreshCompactBar()
         {
