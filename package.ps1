@@ -1,7 +1,8 @@
+param([string]$SignThumbprint = $env:FIELD_ATLAS_SIGN_THUMBPRINT, [switch]$RequireSigning)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$stage = Join-Path $root 'release-v1.6'
-& (Join-Path $root 'build.ps1') -OutputDirectory $stage
+$stage = Join-Path $root 'release-v1.7'
+& (Join-Path $root 'build.ps1') -OutputDirectory $stage -SignThumbprint $SignThumbprint -RequireSigning:$RequireSigning
 $exe = Join-Path $stage 'TarkovLocator.exe'
 $runtime = @('data/maps.json','data/poi.json','data/tasks.json','data/floors.json','data/guides.json')
 $floorFiles = @((Get-Content -LiteralPath (Join-Path $root 'data/floors.json') -Raw -Encoding UTF8 | ConvertFrom-Json).maps | ForEach-Object { $_.floors } | ForEach-Object { 'data/' + $_.image } | Sort-Object -Unique)
@@ -37,12 +38,12 @@ $files = @(
 $files += (Get-Content -LiteralPath (Join-Path $root 'data/maps.json') -Raw -Encoding UTF8 | ConvertFrom-Json).maps | ForEach-Object { 'data/' + $_.image }
 $files += @($floorFiles | Where-Object { $_ -notin $files })
 $files += @($guideData.guides | Where-Object image | ForEach-Object { 'data/' + $_.image })
-$files += @('docs/USAGE.md','docs/assets/logo.png','docs/assets/desktop.png','docs/assets/compact.png','NOTICE.md','CONTRIBUTING.md')
+$files += @('AssemblyInfo.cs','app.manifest','tools/sign-release.ps1','docs/WINDOWS.md','docs/USAGE.md','docs/assets/logo.png','docs/assets/desktop.png','docs/assets/compact.png','NOTICE.md','CONTRIBUTING.md')
 foreach ($file in $files) {
     $base = if ($file -in @('TarkovLocator.exe','test-results.txt','smoke-results.txt') -or $file.StartsWith('brand/')) { $stage } else { $root }
     if (!(Test-Path -LiteralPath (Join-Path $base $file) -PathType Leaf)) { throw "Missing release file: $file" }
 }
-$output = Join-Path $root 'TarkovLocator-Windows-v1.6.zip'
+$output = Join-Path $root 'TarkovLocator-Windows-v1.7.zip'
 $stream = [IO.File]::Open($output, [IO.FileMode]::Create)
 try {
     $archive = New-Object IO.Compression.ZipArchive($stream, [IO.Compression.ZipArchiveMode]::Create, $true)
@@ -58,6 +59,10 @@ $rootFull = (Resolve-Path -LiteralPath $root).Path
 try {
     [IO.Compression.ZipFile]::ExtractToDirectory($output, $verify)
     Test-Locator (Join-Path $verify 'TarkovLocator.exe')
+    if ($RequireSigning -or ![string]::IsNullOrWhiteSpace($SignThumbprint)) {
+        $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $verify 'TarkovLocator.exe')
+        if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) { throw 'Packaged executable failed Authenticode verification.' }
+    }
 } finally {
     if (Test-Path -LiteralPath $verify -PathType Container) {
         $actual = (Resolve-Path -LiteralPath $verify).Path
@@ -65,4 +70,6 @@ try {
         Remove-Item -LiteralPath $actual -Recurse -Force
     }
 }
+$hash = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText($output + '.sha256', ($hash + '  ' + [IO.Path]::GetFileName($output) + [Environment]::NewLine), [Text.Encoding]::ASCII)
 Get-Item -LiteralPath $output | Select-Object FullName, Length

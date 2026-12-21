@@ -49,7 +49,8 @@ namespace TarkovLocator
         private readonly TableLayoutPanel sidebar = new TableLayoutPanel();
         private readonly TableLayoutPanel missionCard = new TableLayoutPanel();
         private readonly Label missionLabel = new Label(), missionObjective = new Label(), missionXYZ = new Label(), missionPosition = new Label();
-        private DesktopStyle.Button prevObjective, nextObjective, focusObjective, returnMap, floorButton, guideButton;
+        private DesktopStyle.Button prevObjective, nextObjective, focusObjective, floorButton, guideButton, windowButton;
+        private readonly ContextMenuStrip windowMenu = new ContextMenuStrip();
         private readonly TableLayoutPanel workArea = new TableLayoutPanel();
         private readonly UserSettings settings;
         private readonly MapCanvas canvas = new MapCanvas();
@@ -61,7 +62,7 @@ namespace TarkovLocator
         private readonly DesktopStyle.CoordinateBar geoBar = new DesktopStyle.CoordinateBar();
         private readonly DesktopStyle.Toggle top = new DesktopStyle.Toggle(), follow = new DesktopStyle.Toggle();
         private readonly CheckBox recycleAfterFix = new CheckBox();
-        private readonly FlowLayoutPanel folderRow = new FlowLayoutPanel(), pasteRow = new FlowLayoutPanel(), helpRow = new FlowLayoutPanel();
+        private readonly FlowLayoutPanel folderRow = new FlowLayoutPanel(), pasteRow = new FlowLayoutPanel();
         private readonly FlowLayoutPanel masthead = new FlowLayoutPanel();
         private readonly Panel headerSlot = new Panel();
         private readonly FlowLayoutPanel toolbar = new FlowLayoutPanel();
@@ -162,11 +163,10 @@ namespace TarkovLocator
             layerButton = Button("图层", delegate { layerMenu.Show(layerButton, new Point(0, layerButton.Height)); });
             toolbar.Controls.Add(layerButton);
             tasksButton = Button("任务", delegate { ToggleTaskPanel(); }); toolbar.Controls.Add(tasksButton);
-            returnMap = Button("清除任务", delegate { taskPicker.SetSelected(null); }); toolbar.Controls.Add(returnMap);
             sourcesButton = Button("截图输入", delegate { sourcePanelOpen = !sourcePanelOpen; RefreshLayout(); }); toolbar.Controls.Add(sourcesButton);
             top.Text = "置顶"; top.Checked = TopMost; top.CheckedChanged += delegate { TopMost = top.Checked; RefreshCompactBar(); };
             follow.Text = "跟随"; follow.Checked = settings.Follow; follow.CheckedChanged += delegate { canvas.Follow = follow.Checked; canvas.Invalidate(); };
-            toolbar.Controls.Add(top); toolbar.Controls.Add(follow);
+            windowButton = Button("窗口 ▾", delegate { windowMenu.Show(windowButton, new Point(0, windowButton.Height)); }); toolbar.Controls.Add(windowButton);
             compactButton = Button("小窗", delegate { SetCompact(!compact); }); toolbar.Controls.Add(compactButton);
             SetupLayers(pointDataError);
             root.Controls.Add(toolbar, 0, 1);
@@ -204,7 +204,6 @@ namespace TarkovLocator
             zoomRow.Controls.Add(Button("+", delegate { canvas.ZoomBy(1.3); }));
             zoomRow.Controls.Add(Button("全图", delegate { canvas.ResetView(); }));
             floorButton = Button("楼层 ▾", delegate { ShowFloors(floorButton); }); zoomRow.Controls.Add(floorButton);
-            compactBar.MouseUp += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowFloors(compactBar); };
             var compactFloorMenu = new ContextMenuStrip();
             compactFloorMenu.Opening += delegate(object sender, System.ComponentModel.CancelEventArgs e) { e.Cancel = true; ShowFloors(compactBar); };
             compactBar.ContextMenuStrip = compactFloorMenu;
@@ -230,20 +229,15 @@ namespace TarkovLocator
                 int index = Array.IndexOf(missionMapPoints, point);
                 if (index >= 0) { SelectObjective(index, false); ShowPickupGuide(); }
             };
+            canvas.FloorHintClicked += delegate(MapFloor floor) { PreviewFloor(floor); };
 
             status.AutoSize = true; status.Padding = new Padding(3, 5, 0, 2); status.ForeColor = DesktopStyle.Muted; status.Text = "等待截图";
             root.SizeChanged += delegate { status.MaximumSize = new Size(Math.Max(200, root.ClientSize.Width - root.Padding.Horizontal - 6), 0); ResizeMapHeading(); };
             zoomRow.SizeChanged += delegate { ResizeMapHeading(); };
             sourceLabel.AutoSize = false; sourceLabel.Height = 21; sourceLabel.Dock = DockStyle.Top; sourceLabel.AutoEllipsis = true; sourceLabel.ForeColor = DesktopStyle.Muted;
             root.Controls.Add(status, 0, 5); root.Controls.Add(sourceLabel, 0, 6);
-            SetupRow(helpRow);
-            Label opacityLabel = new Label { Text = "透明度", AutoSize = true, Margin = new Padding(0, 7, 0, 0) };
-            TrackBar opacity = new TrackBar { Minimum = 50, Maximum = 100, Value = Math.Max(50, Math.Min(100, settings.OpacityPercent)), Width = 100, Height = 30, TickStyle = TickStyle.None, AutoSize = false };
-            opacity.ValueChanged += delegate { Opacity = opacity.Value / 100.0; if (clickThrough) ApplyClickStyle(); };
-            helpRow.Controls.Add(opacityLabel); helpRow.Controls.Add(opacity);
-            helpRow.Controls.Add(Button("鼠标穿透", delegate { ToggleClickThrough(); }));
-            Label help = new Label { Text = "滚轮缩放 · 拖拽平移 · 双击复位", AutoSize = true, ForeColor = DesktopStyle.Muted, Margin = new Padding(8, 7, 0, 0) };
-            helpRow.Controls.Add(help); root.Controls.Add(helpRow, 0, 7);
+            SetupWindowMenu();
+            tips.SetToolTip(canvas, "滚轮缩放 · 拖拽平移 · 双击复位");
 
             mapSelect.SelectedIndexChanged += delegate { SelectMap(); };
             int selected = maps.FindIndex(m => m.id == settings.MapId);
@@ -276,6 +270,28 @@ namespace TarkovLocator
         private static void StyleInputRow(FlowLayoutPanel p)
         { p.BackColor = DesktopStyle.Panel; p.Padding = new Padding(3, 2, 3, 1); p.Margin = new Padding(0, 0, 0, 3); }
         private DesktopStyle.Button Button(string text, EventHandler action) { return new DesktopStyle.Button(text, action); }
+        private void SetupWindowMenu()
+        {
+            windowMenu.Renderer = new ToolStripProfessionalRenderer(new DesktopStyle.MenuColors());
+            windowMenu.BackColor = DesktopStyle.Panel; windowMenu.ForeColor = DesktopStyle.Ink;
+            var pin = new ToolStripMenuItem("窗口置顶"); pin.Click += delegate { top.Checked = !top.Checked; };
+            var track = new ToolStripMenuItem("放大时跟随玩家"); track.Click += delegate { follow.Checked = !follow.Checked; };
+            var click = new ToolStripMenuItem("鼠标穿透"); click.Click += delegate { ToggleClickThrough(); };
+            var opacity = new ToolStripMenuItem("透明度");
+            var levels = new[] { 100, 96, 85, 70, 50 }.Select(value =>
+            {
+                var item = new ToolStripMenuItem(value.ToString() + "%") { Tag = value };
+                item.Click += delegate { Opacity = value / 100d; if (clickThrough) ApplyClickStyle(); };
+                return item;
+            }).ToArray();
+            opacity.DropDownItems.AddRange(levels);
+            windowMenu.Items.AddRange(new ToolStripItem[] { pin, track, click, opacity });
+            windowMenu.Opening += delegate
+            {
+                pin.Checked = top.Checked; track.Checked = follow.Checked; click.Checked = clickThrough;
+                foreach (ToolStripMenuItem item in levels) item.Checked = Math.Abs(Opacity * 100 - (int)item.Tag) < .6;
+            };
+        }
         private void DrawMapChoice(object sender, DrawItemEventArgs e)
         {
             string name = e.Index >= 0 ? mapSelect.Items[e.Index].ToString() : mapSelect.Text;
@@ -303,13 +319,11 @@ namespace TarkovLocator
             sourcesButton.Visible = !compact;
             follow.Visible = !compact;
             folderRow.Visible = pasteRow.Visible = sourcePanelOpen && !compact;
-            helpRow.Visible = !compact;
-            sourceLabel.Visible = !compact && sourceLabel.Text.Length > 0;
+            sourceLabel.Visible = !compact && sourcePanelOpen && sourceLabel.Text.Length > 0;
             sourcesButton.Active = sourcePanelOpen;
             tasksButton.Active = showPanel || activeMissionId != null;
             sidebar.Visible = showPanel;
             workArea.ColumnStyles[1].Width = showPanel ? 350 : 0;
-            returnMap.Visible = activeMissionId != null;
             layerButton.Visible = !compact;
             if (!compact) MinimumSize = FullMinimum;
             RefreshCompactBar();
@@ -429,9 +443,17 @@ namespace TarkovLocator
             string image = displayedMap == null ? null : floor == null ? displayedMap.image : floor.image;
             if (image != loadedMapImage)
             { loadedMapImage = image; canvas.LoadMap(displayedMap, dataDir, image, true); }
+            canvas.SetFloorView(floorCatalog, floor);
+            floorButton.Visible = floor != null;
             floorButton.Text = floor == null ? "主层 ▾" : (objectiveFloorPreview ? "目标 · " : manualFloorId == null ? "自动 · " : "手动 · ") + floor.name + " ▾";
-            tips.SetToolTip(floorButton, floor == null ? "当前地图仅有主楼层" : floor.note ?? "楼层根据最新截图更新，手动切层可随时恢复自动。");
+            tips.SetToolTip(floorButton, floor == null ? "当前地图仅有主楼层" : (floor.note ?? "楼层根据最新截图更新，可手动切换。") + "\n↑ 楼上 · ↓ 楼下；点击箭头预览对应楼层。");
             RefreshCompactBar();
+        }
+        private void PreviewFloor(MapFloor floor)
+        {
+            if (floor == null || shownFloor == floor) return;
+            objectiveFloorPreview = true;
+            SetFloorImage(floor);
         }
         private static string FormatXYZ(MapPoint point)
         { return String.Format(System.Globalization.CultureInfo.InvariantCulture, "X {0:F2}    Y {1}    Z {2:F2}", point.x, point.y.HasValue ? point.y.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) : "—", point.z); }
@@ -530,7 +552,7 @@ namespace TarkovLocator
             }
             if (!objectiveFloorPreview) RefreshFloor();
             browseMapButton.Text = m == null ? "地图 ▾" : m.name.Split(' ')[0] + " ▾";
-            mapHeading.Text = m == null ? "地图视图" : m.name + (activeMissionId == null ? "   /   浏览地图" : "   /   已叠加任务地点");
+            mapHeading.Text = m == null ? "地图视图" : m.name;
             mapHeading.ForeColor = activeMissionId == null ? DesktopStyle.Muted : DesktopStyle.Accent;
             canvas.EmptyMessage = mapMessage;
             canvas.SetActiveTask(activeMissionId);
@@ -833,7 +855,7 @@ namespace TarkovLocator
                 settings.WindowX = bounds.X; settings.WindowY = bounds.Y; settings.WindowWidth = compact ? fullSize.Width : bounds.Width; settings.WindowHeight = compact ? fullSize.Height : bounds.Height;
                 try { Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)); Storage.Save(settingsPath, settings); } catch { }
             }
-            layerMenu.Dispose(); foreach (Image icon in layerIcons) icon.Dispose();
+            layerMenu.Dispose(); windowMenu.Dispose(); foreach (Image icon in layerIcons) icon.Dispose();
             base.OnFormClosing(e);
         }
         private void RunSmoke()
@@ -885,7 +907,8 @@ namespace TarkovLocator
                     if (taskPicker.MatchedCount != missions.ForMap("factory").Length || taskPicker.MatchedCount == 0 || taskPicker.MatchedCount == missions.Options.Length) throw new Exception("Factory task list did not scope to this map");
                     TaskOption factoryTask = missions.ForMap("factory").First();
                     taskPicker.SetSelected(factoryTask.Id); DrawSmokeCanvas();
-                    if (displayedMap.id != "factory" || canvas.RenderedTaskPointCount != factoryTask.PointCount || canvas.RenderedPointCount <= factoryTask.PointCount) throw new Exception("Factory task did not overlay the same displayed map");
+                    int sameFloorTasks = missionMapPoints.Count(p => !p.Point.y.HasValue || floorCatalog.RelativeLevel("factory", shownFloor, floorCatalog.Match("factory", p.Point.x.Value, p.Point.y.Value, p.Point.z.Value)) == 0);
+                    if (displayedMap.id != "factory" || canvas.RenderedTaskPointCount != sameFloorTasks || canvas.RenderedPointCount <= sameFloorTasks) throw new Exception("Factory task did not overlay only the selected floor's full pins");
                     taskPicker.SetSelected(null); DrawSmokeCanvas();
                     if (canvas.RenderedTaskPointCount != 0 || displayedMap.id != "factory" || canvas.RenderedExtractLabelCount == 0) throw new Exception("Clearing task disturbed the current map");
                     checks.Add("PASS per-map results, no-coordinate exclusion, and a single task overlaid on the same Factory/Customs map");
@@ -895,7 +918,7 @@ namespace TarkovLocator
                     ParseInput("0,38,0"); DrawSmokeCanvas();
                     if (shownFloor == null || shownFloor.id != "second") throw new Exception("Interchange screenshot did not select upper mall floor");
                     if (!String.IsNullOrWhiteSpace(previewPath)) using (Bitmap bitmap = new Bitmap(root.Width, root.Height))
-                    { root.DrawToBitmap(bitmap, root.ClientRectangle); bitmap.Save(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(previewPath)), "TarkovLocator-v1.6-floors.png"), System.Drawing.Imaging.ImageFormat.Png); }
+                    { root.DrawToBitmap(bitmap, root.ClientRectangle); bitmap.Save(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(previewPath)), "TarkovLocator-v1.7-floors.png"), System.Drawing.Imaging.ImageFormat.Png); }
                     ParseInput("500,38,0"); DrawSmokeCanvas();
                     if (shownFloor.id != "ground") throw new Exception("Outdoor Interchange position was mistaken for mall floor");
                     manualFloorId = "second"; RefreshFloor(); ParseInput("0,20,0");
@@ -903,6 +926,8 @@ namespace TarkovLocator
                     manualFloorId = null; RefreshFloor();
                     if (shownFloor.id != "ground") throw new Exception("Return to automatic floor failed");
                     checks.Add("PASS Interchange X/Y/Z indoor automatic floors, outdoor fallback and manual override");
+                    RunFloorHintSmoke();
+                    checks.Add("PASS other floors hide full markers, retain small directional hints, and preserve unknown heights");
                     mapSelect.SelectedItem = maps.First(m => m.id == "factory");
                     TaskOption pickup = missions.ForMap("factory").First(t => t.Id == "597a0e5786f77426d66c0636");
                     taskPicker.SetSelected(pickup.Id);
@@ -950,7 +975,7 @@ namespace TarkovLocator
                     canvas.ZoomBy(0.7); ParseInput("620,5,-110"); DrawSmokeCanvas(); AssertCentered();
                     if (canvas.RenderedExtractLabelCount < 1 || canvas.RenderedExtractLabelCount > 10) throw new Exception("Compact extract labels were missing or too dense");
                     if (!String.IsNullOrWhiteSpace(previewPath)) using (Bitmap bitmap = new Bitmap(root.Width, root.Height))
-                    { root.DrawToBitmap(bitmap, root.ClientRectangle); bitmap.Save(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(previewPath)), "TarkovLocator-v1.5-compact.png"), System.Drawing.Imaging.ImageFormat.Png); }
+                    { root.DrawToBitmap(bitmap, root.ClientRectangle); bitmap.Save(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(previewPath)), "TarkovLocator-v1.7-compact.png"), System.Drawing.Imaging.ImageFormat.Png); }
                     extractNames.Checked = false; DrawSmokeCanvas();
                     if (canvas.RenderedExtractLabelCount != 0) throw new Exception("Compact labels did not honor name toggle");
                     extractNames.Checked = true;
@@ -973,7 +998,7 @@ namespace TarkovLocator
                         }
                         checks.Add("PASS click-through/recovery at 50/96/100 percent opacity");
                     }
-                    if (!TopMost || (GetWindowLong(Handle, -20) & 0x8) == 0) throw new Exception("Default TopMost mismatch");
+                    if (!TopMost || (GetWindowLong(Handle, -20) & 0x8) == 0) throw new Exception("Default TopMost mismatch (property=" + TopMost + ", checkbox=" + top.Checked + ", exstyle=" + GetWindowLong(Handle, -20).ToString("X") + ")");
                     top.Checked = false;
                     if (TopMost || (GetWindowLong(Handle, -20) & 0x8) != 0) throw new Exception("TopMost toggle mismatch");
                     top.Checked = true;
@@ -1005,6 +1030,28 @@ namespace TarkovLocator
         private void DrawSmokeCanvas()
         {
             using (Bitmap bitmap = new Bitmap(canvas.Width, canvas.Height)) canvas.DrawToBitmap(bitmap, canvas.ClientRectangle);
+        }
+        private void RunFloorHintSmoke()
+        {
+            MapDefinition map = displayedMap;
+            PointLayer extract = PointLayer.All.First(layer => layer.Flag == PointLayers.Extract);
+            var sample = new[] {
+                new MapPoint { mapId = map.id, x = -170, y = 20, z = -160, name = "ground test" },
+                new MapPoint { mapId = map.id, x = 100, y = 31, z = 95, name = "upper test" },
+                new MapPoint { mapId = map.id, x = 100, z = -180, name = "unknown height test" }
+            }.Select(p =>
+            {
+                double[] uv = map.ToUV(p.x.Value, p.z.Value);
+                return new ProjectedPoint { Point = p, Layer = extract, U = uv[0], V = uv[1] };
+            }).ToArray();
+            canvas.SetPoints(sample); DrawSmokeCanvas();
+            if (canvas.RenderedPointCount != 2 || canvas.RenderedExtractLabelCount != 2 || canvas.RenderedFloorHintCount != 1 || canvas.RenderedUpperHintCount != 1)
+                throw new Exception("Ground mode drew a full upstairs marker, or failed to draw its arrow");
+            PreviewFloor(floorCatalog.ForMap(map.id).floors.First(f => f.id == "first")); DrawSmokeCanvas();
+            if (canvas.RenderedPointCount != 2 || canvas.RenderedFloorHintCount != 1 || canvas.RenderedUpperHintCount != 0)
+                throw new Exception("Upper floor did not replace the ground marker with a down arrow");
+            objectiveFloorPreview = false; RefreshFloor();
+            canvas.SetPoints(pointCatalog.ForMap(map.id));
         }
         private void AssertCentered()
         {

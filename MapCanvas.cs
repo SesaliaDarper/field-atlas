@@ -28,6 +28,10 @@ namespace TarkovLocator
         private int focusedObjectiveNumber;
         private IList<ProjectedPoint> mapPoints = new ProjectedPoint[0];
         private readonly List<PointHit> pointHits = new List<PointHit>();
+        private readonly List<PointHit> levelHits = new List<PointHit>();
+        private readonly Dictionary<MapPoint, MapFloor> pointFloors = new Dictionary<MapPoint, MapFloor>();
+        private FloorCatalog floorCatalog;
+        private MapFloor displayedFloor;
         private readonly List<PointLabel> pointLabels = new List<PointLabel>();
         private readonly Font labelFont = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Bold);
         private readonly Font compactLabelFont = new Font("Microsoft YaHei UI", 7.75f, FontStyle.Bold);
@@ -35,9 +39,10 @@ namespace TarkovLocator
         private static readonly Color LabelInkShadow = Color.FromArgb(12, 18, 22);
         private readonly ToolTip pointTip = new ToolTip { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 15000, ReshowDelay = 100 };
         private ProjectedPoint hoveredPoint;
-        private sealed class PointHit { public ProjectedPoint Point; public float X, Y, AnchorX, AnchorY; public int Number; public Rectangle GuideBounds; }
+        private sealed class PointHit { public ProjectedPoint Point; public float X, Y, AnchorX, AnchorY; public int Number, LevelDirection; public MapFloor Floor; public Rectangle GuideBounds; }
         public event Action<ProjectedPoint> ObjectiveClicked;
         public event Action<ProjectedPoint> GuideClicked;
+        public event Action<MapFloor> FloorHintClicked;
         public Func<MapPoint, bool> HasGuide;
         private sealed class PointLabel { public PointHit Hit; public Rectangle Box; public string Text; }
         public bool Follow = true;
@@ -72,7 +77,12 @@ namespace TarkovLocator
             { pan = PointF.Empty; viewAnchor = null; }
             fix = value; Invalidate();
         }
-        public void SetPoints(IList<ProjectedPoint> points) { mapPoints = points; ResetPointHits(); Invalidate(); }
+        public void SetPoints(IList<ProjectedPoint> points)
+        {
+            mapPoints = points; pointFloors.Clear(); ResetPointHits(); Invalidate();
+        }
+        public void SetFloorView(FloorCatalog catalog, MapFloor floor)
+        { floorCatalog = catalog; displayedFloor = floor; ResetPointHits(); Invalidate(); }
         public void SetLayers(PointLayers value, bool names, bool extractNames) { layers = value; showPointNames = names; showExtractNames = extractNames; ResetPointHits(); Invalidate(); }
         public void SetActiveTask(string id)
         {
@@ -85,7 +95,7 @@ namespace TarkovLocator
         { viewAnchor = point; pan = PointF.Empty; zoom = Math.Max(1.65, Math.Min(zoom, 4)); HighlightObjective(point, number); }
         public void HighlightObjective(ProjectedPoint point, int number)
         { focusedObjective = point; focusedObjectiveNumber = number; ResetPointHits(); Invalidate(); }
-        private void ResetPointHits() { pointHits.Clear(); pointLabels.Clear(); pointTip.Hide(this); ClearHover(); }
+        private void ResetPointHits() { pointHits.Clear(); levelHits.Clear(); pointLabels.Clear(); pointTip.Hide(this); ClearHover(); }
         private void ClearHover() { if (hoveredPoint != null) { hoveredPoint = null; pointTip.SetToolTip(this, null); Cursor = Cursors.Default; } }
         public void ResetView() { zoom = 1; pan = PointF.Empty; viewAnchor = null; ResetPointHits(); Invalidate(); }
         public void ZoomBy(double factor) { zoom = Math.Max(0.4, Math.Min(18, zoom * factor)); ResetPointHits(); Invalidate(); }
@@ -93,6 +103,8 @@ namespace TarkovLocator
         internal int RenderedLabelCount { get; private set; }
         internal int RenderedExtractLabelCount { get; private set; }
         internal int RenderedTaskPointCount { get { return pointHits.Count(p => p.Point.Layer.Flag == PointLayers.Quest); } }
+        internal int RenderedFloorHintCount { get { return levelHits.Count; } }
+        internal int RenderedUpperHintCount { get { return levelHits.Count(p => p.LevelDirection > 0); } }
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); ZoomBy(e.Delta > 0 ? 1.2 : 1 / 1.2); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -113,7 +125,7 @@ namespace TarkovLocator
             if (point != hoveredPoint)
             {
                 hoveredPoint = point; Cursor = point == null ? Cursors.Default : Cursors.Hand;
-                pointTip.SetToolTip(this, point == null ? null : point.Point.Description(point.Layer));
+                pointTip.SetToolTip(this, point == null ? null : DescribeHit(hit));
             }
         }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); ClearHover(); }
@@ -127,6 +139,11 @@ namespace TarkovLocator
             if (guide != null && GuideClicked != null) { GuideClicked(guide.Point); return; }
             PointHit hit = NearestPoint(e.Location);
             if (hit == null) return;
+            if (hit.LevelDirection != 0)
+            {
+                if (FloorHintClicked != null) FloorHintClicked(hit.Floor);
+                return;
+            }
             if (hit.Number > 0 && ObjectiveClicked != null) { ObjectiveClicked(hit.Point); return; }
             // A single popup also lets the user inspect markers at overlapping positions.
             ContextMenuStrip details = new ContextMenuStrip();
@@ -148,6 +165,10 @@ namespace TarkovLocator
                 details.Show(this, e.Location);
             }
         }
+        private string DescribeHit(PointHit hit)
+        {
+            return (hit.LevelDirection == 0 ? "" : (hit.LevelDirection > 0 ? "↑ 上方 · " : "↓ 下方 · ") + hit.Floor.name + "（点击切层）\n") + hit.Point.Point.Description(hit.Point.Layer);
+        }
         private PointHit NearestPoint(Point location)
         {
             PointHit guide = pointHits.LastOrDefault(p => !p.GuideBounds.IsEmpty && p.GuideBounds.Contains(location));
@@ -159,7 +180,10 @@ namespace TarkovLocator
                 float d = DistanceSquared(location.X, location.Y, hit.X, hit.Y);
                 if (d <= distance) { best = hit; distance = d; }
             }
-            return best;
+            if (best != null && distance <= 49) return best;
+            var hint = levelHits.Where(h => DistanceSquared(location.X, location.Y, h.X, h.Y) <= 121)
+                .OrderBy(h => DistanceSquared(location.X, location.Y, h.X, h.Y)).FirstOrDefault();
+            return hint ?? best;
         }
         private static float DistanceSquared(float x1, float y1, float x2, float y2)
         { float dx = x1 - x2, dy = y1 - y2; return dx * dx + dy * dy; }
@@ -169,7 +193,7 @@ namespace TarkovLocator
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            pointHits.Clear(); pointLabels.Clear(); RenderedLabelCount = RenderedExtractLabelCount = 0; RenderedPlayerCenter = null;
+            pointHits.Clear(); levelHits.Clear(); pointLabels.Clear(); RenderedLabelCount = RenderedExtractLabelCount = 0; RenderedPlayerCenter = null;
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = dragging ? InterpolationMode.Low : InterpolationMode.HighQualityBilinear;
@@ -266,7 +290,19 @@ namespace TarkovLocator
                 else if ((layers & point.Layer.Flag) == 0 || (Compact && (point.Layer.Flag & (PointLayers.Extract | PointLayers.Transit)) == 0)) continue;
                 float x = (float)(ox + point.U * w), y = (float)(oy + point.V * h);
                 if (x < 0 || x >= Width || y < 0 || y >= Height) continue;
-                pointHits.Add(new PointHit { Point = point, X = x, Y = y, AnchorX = x, AnchorY = y, Number = number });
+                var hit = new PointHit { Point = point, X = x, Y = y, AnchorX = x, AnchorY = y, Number = number };
+                if (displayedFloor != null && floorCatalog != null && point.Point.y.HasValue)
+                {
+                    MapFloor floor;
+                    if (!pointFloors.TryGetValue(point.Point, out floor))
+                    {
+                        floor = floorCatalog.Match(map.id, point.Point.x.Value, point.Point.y.Value, point.Point.z.Value);
+                        pointFloors.Add(point.Point, floor);
+                    }
+                    hit.Floor = floor;
+                    hit.LevelDirection = floorCatalog.RelativeLevel(map.id, displayedFloor, floor);
+                }
+                if (hit.LevelDirection == 0) pointHits.Add(hit); else levelHits.Add(hit);
             }
             PlaceLabels(g, player);
             Font textFont = Compact ? compactLabelFont : labelFont;
@@ -291,6 +327,41 @@ namespace TarkovLocator
             }
             foreach (PointHit hit in pointHits.Where(p => p.Number == 0)) hit.Point.Layer.Draw(g, hit.X, hit.Y, hit.Point.Layer.Flag == PointLayers.Extract ? 7 : 5.5f);
             if (activeTaskId != null) PaintObjectives(g);
+            PaintFloorHints(g, player);
+        }
+        private void PaintFloorHints(Graphics g, PointF? player)
+        {
+            if (levelHits.Count == 0) return;
+            var displayed = new List<PointHit>();
+            PointF center = player ?? new PointF(Width / 2f, Height / 2f);
+            foreach (PointHit hit in levelHits.OrderByDescending(h => h.Point == focusedObjective ? 2 : h.Number > 0 ? 1 : 0).ThenBy(h => DistanceSquared(h.X, h.Y, center.X, center.Y)))
+            {
+                if (displayed.Count >= (Compact ? 8 : 16)) break;
+                if (hit.X < 10 || hit.X > Width - 10 || hit.Y < 11 || hit.Y > Height - 11) continue;
+                int offset = hit.LevelDirection > 0 ? -18 : 18;
+                if (pointHits.Any(p => DistanceSquared(hit.X, hit.Y, p.X, p.Y) < 16 * 16) || player.HasValue && DistanceSquared(hit.X, hit.Y, player.Value.X, player.Value.Y) < 17 * 17)
+                    hit.Y = Math.Max(11, Math.Min(Height - 11, hit.Y + offset));
+                if (pointHits.Any(p => DistanceSquared(hit.X, hit.Y, p.X, p.Y) < 15 * 15) || player.HasValue && DistanceSquared(hit.X, hit.Y, player.Value.X, player.Value.Y) < 18 * 18) continue;
+                int spacing = hit.Number > 0 ? 20 : 25;
+                if (displayed.Any(p => DistanceSquared(hit.X, hit.Y, p.X, p.Y) < spacing * spacing) || pointLabels.Any(p => p.Box.Contains((int)hit.X, (int)hit.Y))) continue;
+                displayed.Add(hit);
+            }
+            levelHits.Clear(); levelHits.AddRange(displayed);
+            foreach (PointHit hit in levelHits)
+            {
+                bool up = hit.LevelDirection > 0;
+                Color tint = hit.Number > 0 ? DesktopStyle.Accent : up ? Color.FromArgb(166, 235, 249) : Color.FromArgb(216, 193, 255);
+                float dy = up ? -1 : 1;
+                PointF tip = new PointF(hit.X, hit.Y + 6.5f * dy);
+                PointF tail = new PointF(hit.X, hit.Y - 6 * dy);
+                PointF[] head = { new PointF(hit.X - 5.5f, hit.Y + .5f * dy), tip, new PointF(hit.X + 5.5f, hit.Y + .5f * dy) };
+                using (var shadow = new Pen(Color.FromArgb(220, 9, 14, 20), 5.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                using (var ink = new Pen(Color.FromArgb(hit.Point == focusedObjective ? 255 : 217, tint), 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                {
+                    g.DrawLine(shadow, tail, tip); g.DrawLines(shadow, head);
+                    g.DrawLine(ink, tail, tip); g.DrawLines(ink, head);
+                }
+            }
         }
         private void PaintObjectives(Graphics g)
         {

@@ -11,7 +11,7 @@
 
 <p>
   <img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-27313e?style=flat-square&amp;logo=windows&amp;logoColor=white" />
-  <img alt="版本 1.5" src="https://img.shields.io/badge/version-1.5-f6be65?style=flat-square&amp;labelColor=27313e" />
+  <img alt="版本 1.7" src="https://img.shields.io/badge/version-1.7-f6be65?style=flat-square&amp;labelColor=27313e" />
   <img alt="运行时离线" src="https://img.shields.io/badge/runtime-offline-8be9bf?style=flat-square&amp;labelColor=27313e" />
   <img alt="C# WinForms" src="https://img.shields.io/badge/C%23-WinForms-9ca9b9?style=flat-square&amp;labelColor=27313e" />
 </p>
@@ -64,7 +64,8 @@ Field Atlas 读取游戏原生截图**文件名**里的坐标，将截图时的�
 ## 楼层地图与拾取指引
 
 - 立交桥的商场二层、三层会在截图的 **X/Z 区域和 Y 高度**同时命中时自动切换；室外不会因为高度相同误切到商场层。工厂支持二层、三层和地下室，储备站支持带区域边界的地堡层。
-- 工具栏的「楼层」菜单可手动切层；下一张新截图会恢复自动楼层判断。当前实验室 SVG 图层缺少与瓦片主图一致的标定，因此只保留主图，不把未对齐图片伪装成自动定位层。
+- 同层显示完整点位和名称；已确认在其他层的点只保留半透明 `↑` / `↓`。密集提示会避让，点箭头可预览目标层；下一张截图恢复自动判断，或返回先前手动锁定的层。没有可信楼层信息的点保留原样。
+- 工具栏的「楼层」菜单可手动锁定楼层，选「自动楼层」解除。实验室仍只显示主图，因为它的 SVG 图层缺少与瓦片主图一致的标定。
 - 有可靠公开地点文字的拾取任务会在目标卡出现「拾取指引」；没有明确地点的任务不添加猜测。当前指南以文字为主，没有将未确认版权的 Wiki 图片复制进仓库。
 - 楼层来源和边界见 [FLOOR-SOURCES.md](FLOOR-SOURCES.md)，拾取文本来源见 [GUIDE-SOURCES.md](GUIDE-SOURCES.md)。
 
@@ -90,6 +91,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\package.ps1
 
 运行时请保留程序旁的 `data` 目录。地图资源重新生成和点位更新由 `tools` 下的脚本单独执行；刷新数据需要联网，不是程序正常运行的依赖。
 
+### Windows 启动提示
+
+按当前用户权限启动，不主动请求管理员权限。当前便携构建未签名，Windows 仍可能显示 SmartScreen 或未知发布者警告。详见 [Windows 启动提示与签名](docs/WINDOWS.md)。
+
 ### 测试
 
 ```powershell
@@ -110,7 +115,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\package.ps1
 - **Labs 栅格底图的独立美术许可尚未明示**；当前实现保留来源说明，不将代码许可证套用到该资产。再次分发前应确认该资源的许可。
 - 点位和任务摘录自 Tarkov.dev **Regular / 普通 PvP** 数据；数据与游戏文字的权利不等同于网站或 API 的代码许可，见 [点位数据说明](POI-SOURCES.md)。
 
-每张地图目前提供一个主楼层底图；Y 值表示高度，不自动判定楼层。撤离标记不表示本局已开放，条件以游戏内为准。地图改版和上游数据变化也可能造成偏差。
+仅有可靠标定的地图支持分层，其余地图保留主图。撤离标记不表示本局已开放，条件以游戏内为准。地图改版和上游数据变化也可能造成偏差。
 
 ---
 

@@ -2,6 +2,8 @@
 /release-*/
 /*.exe
 /*.zip
+/*.zip.sha256
+/.win-check*/
 /*-results.txt
 /brand/
 /.test-*/

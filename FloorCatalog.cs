@@ -90,5 +90,22 @@ namespace TarkovLocator
             if (matches.Length == 1) return matches[0];
             return matches.Length == 0 && map.floors.Any(f => f.HasAutomaticBounds) ? map.floors.First(f => f.id == map.defaultFloorId) : null;
         }
+        // Compare IDs from the same calibrated floor map, not raw Y values from
+        // unrelated regions (e.g. an outdoor hill and a mall upper floor).
+        public int RelativeLevel(string mapId, MapFloor reference, MapFloor target)
+        {
+            if (reference == null || target == null || reference.id == target.id) return 0;
+            FloorMap map = ForMap(mapId);
+            if (map == null) return 0;
+            double? from = LevelSortKey(reference), to = LevelSortKey(target);
+            if (!from.HasValue || !to.HasValue) return 0;
+            return Math.Sign(to.Value - from.Value);
+        }
+        private static double? LevelSortKey(MapFloor floor)
+        {
+            return floor.extents != null && floor.extents.Count > 0
+                ? floor.extents.Where(r => r.minY.HasValue).Select(r => r.minY).DefaultIfEmpty(null).Min()
+                : floor.minY;
+        }
     }
 }
