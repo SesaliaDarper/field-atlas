@@ -11,11 +11,13 @@ namespace TarkovLocator
 {
     public sealed class MainForm : Form
     {
-        [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
+        [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
         [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
-        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr h, int index);
-        [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(IntPtr h, int index, int value);
-        [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint color, byte alpha, uint flags);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)] private static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)] private static extern int SetWindowLong(IntPtr h, int index, int value);
+        [DllImport("user32.dll", SetLastError = true)] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint color, byte alpha, uint flags);
+        [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+        [DllImport("kernel32.dll", EntryPoint = "SetLastError")] private static extern void ClearNativeError(uint error);
         [DllImport("user32.dll")] private static extern bool ReleaseCapture();
         [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr param, IntPtr data);
         private readonly string dataDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data");
@@ -23,6 +25,13 @@ namespace TarkovLocator
         private readonly List<MapDefinition> maps;
         private readonly PointCatalog pointCatalog;
         private readonly MissionCatalog missions;
+        private readonly FloorCatalog floorCatalog;
+        private readonly PickupGuideCatalog guideCatalog;
+        private MapFloor shownFloor;
+        private string manualFloorId;
+        private string loadedMapImage;
+        private bool objectiveFloorPreview;
+        private PickupGuide shownGuide;
         private readonly ContextMenuStrip layerMenu = new ContextMenuStrip();
         private readonly Dictionary<PointLayer, ToolStripMenuItem> layerItems = new Dictionary<PointLayer, ToolStripMenuItem>();
         private readonly List<Image> layerIcons = new List<Image>();
@@ -40,7 +49,7 @@ namespace TarkovLocator
         private readonly TableLayoutPanel sidebar = new TableLayoutPanel();
         private readonly TableLayoutPanel missionCard = new TableLayoutPanel();
         private readonly Label missionLabel = new Label(), missionObjective = new Label(), missionXYZ = new Label(), missionPosition = new Label();
-        private DesktopStyle.Button prevObjective, nextObjective, focusObjective, returnMap;
+        private DesktopStyle.Button prevObjective, nextObjective, focusObjective, returnMap, floorButton, guideButton;
         private readonly TableLayoutPanel workArea = new TableLayoutPanel();
         private readonly UserSettings settings;
         private readonly MapCanvas canvas = new MapCanvas();
@@ -76,6 +85,8 @@ namespace TarkovLocator
         private int scanGeneration, ticks;
         private bool hotkeyVisible, hotkeyClick;
         private IntPtr registeredHandle;
+        private string clickRecoveryKey;
+        private ToolStripMenuItem visibilityMenuItem, recoveryMenuItem;
         private Size fullSize;
         private static readonly Size FullMinimum = new Size(680, 470), CompactMinimum = new Size(340, 245);
         private readonly bool smoke;
@@ -93,6 +104,8 @@ namespace TarkovLocator
             catch (Exception ex) { pointCatalog = new PointCatalog(); pointDataError = ex.Message; }
             try { missions = new MissionCatalog(dataDir, maps, pointCatalog); }
             catch { missions = new MissionCatalog("", maps, pointCatalog); }
+            floorCatalog = FloorCatalog.Load(dataDir);
+            guideCatalog = PickupGuideCatalog.Load(dataDir);
             string settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TarkovLocator");
             settingsPath = Path.Combine(settingsDir, "settings.json");
             try { settings = !smoke && File.Exists(settingsPath) ? Storage.Load<UserSettings>(settingsPath) : new UserSettings(); }
@@ -190,6 +203,11 @@ namespace TarkovLocator
             zoomRow.Controls.Add(Button("−", delegate { canvas.ZoomBy(1 / 1.3); }));
             zoomRow.Controls.Add(Button("+", delegate { canvas.ZoomBy(1.3); }));
             zoomRow.Controls.Add(Button("全图", delegate { canvas.ResetView(); }));
+            floorButton = Button("楼层 ▾", delegate { ShowFloors(floorButton); }); zoomRow.Controls.Add(floorButton);
+            compactBar.MouseUp += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowFloors(compactBar); };
+            var compactFloorMenu = new ContextMenuStrip();
+            compactFloorMenu.Opening += delegate(object sender, System.ComponentModel.CancelEventArgs e) { e.Cancel = true; ShowFloors(compactBar); };
+            compactBar.ContextMenuStrip = compactFloorMenu;
             mapHeading.Text = "离线图集"; mapHeading.Font = DesktopStyle.Face(10, FontStyle.Bold); mapHeading.AutoSize = false; mapHeading.Size = new Size(290, 30); mapHeading.TextAlign = ContentAlignment.MiddleLeft; mapHeading.ForeColor = DesktopStyle.Muted; mapHeading.Margin = new Padding(11, 1, 0, 0);
             mapHeading.AutoEllipsis = true; zoomRow.Controls.Add(mapHeading);
             mapFrame.Controls.Add(zoomRow, 0, 0);
@@ -205,6 +223,12 @@ namespace TarkovLocator
             {
                 int index = Array.IndexOf(missionMapPoints, point);
                 if (index >= 0) SelectObjective(index, false);
+            };
+            canvas.HasGuide = delegate(MapPoint point) { return guideCatalog.ForPoint(point) != null; };
+            canvas.GuideClicked += delegate(ProjectedPoint point)
+            {
+                int index = Array.IndexOf(missionMapPoints, point);
+                if (index >= 0) { SelectObjective(index, false); ShowPickupGuide(); }
             };
 
             status.AutoSize = true; status.Padding = new Padding(3, 5, 0, 2); status.ForeColor = DesktopStyle.Muted; status.Text = "等待截图";
@@ -233,18 +257,17 @@ namespace TarkovLocator
                 if (e.Control && e.KeyCode == Keys.V && !taskPicker.ContainsFocus && !folderBox.Focused && !input.Focused) { PastePosition(); e.SuppressKeyPress = true; }
             };
             ContextMenuStrip menu = new ContextMenuStrip();
-            menu.Items.Add("显示 / 隐藏  Ctrl+Alt+M", null, delegate { ToggleVisible(); });
-            menu.Items.Add("关闭鼠标穿透", null, delegate { RestoreWindow(); });
+            visibilityMenuItem = (ToolStripMenuItem)menu.Items.Add("显示 / 隐藏", null, delegate { ToggleVisible(); });
+            recoveryMenuItem = (ToolStripMenuItem)menu.Items.Add("关闭鼠标穿透并恢复窗口", null, delegate { RestoreWindow(); });
             menu.Items.Add("退出", null, delegate { Close(); });
             tray.Icon = Icon; tray.Text = "Field Atlas · 塔科夫地图台"; tray.ContextMenuStrip = menu; tray.Visible = !smoke;
             tray.DoubleClick += delegate { RestoreWindow(); };
-            HandleDestroyed += delegate { registeredHandle = IntPtr.Zero; hotkeyVisible = hotkeyClick = false; };
             HandleCreated += delegate { if (!closing) RegisterOverlayKeys(); };
             Shown += delegate
             {
                 RegisterOverlayKeys();
                 if (!smoke) SetFolder(folderBox.Text, false);
-                if (!hotkeyVisible || !hotkeyClick) status.Text = "部分全局快捷键被占用；使用托盘菜单恢复窗口。";
+                if (!hotkeyVisible || !hotkeyClick || clickRecoveryKey != "Ctrl+Alt+L") ShowOverlayNotice("窗口快捷键", RecoveryInstructions());
                 if (smoke) RunSmoke();
             };
             timer.Interval = 1000; timer.Tick += delegate { TickMonitor(); }; timer.Start();
@@ -293,6 +316,8 @@ namespace TarkovLocator
         }
         private void RefreshCompactBar()
         {
+            compactBar.SetRecoveryKey(hotkeyClick ? clickRecoveryKey + " 恢复" : "系统托盘恢复");
+            compactBar.SetFloor(shownFloor == null ? null : shownFloor.name);
             compactBar.UpdateState(displayedMap == null ? "自动地图" : displayedMap.name.Split(' ')[0], TopMost, clickThrough,
                 current != null && displayedMap != null && displayedMap.Contains(current));
         }
@@ -317,6 +342,7 @@ namespace TarkovLocator
             missionPosition.AutoSize = true; missionPosition.ForeColor = DesktopStyle.Muted; missionPosition.Margin = new Padding(4, 7, 4, 0); row.Controls.Add(missionPosition);
             nextObjective = Button("›", delegate { SelectObjective(objectiveIndex + 1, false); }); row.Controls.Add(nextObjective);
             focusObjective = Button("定位", delegate { SelectObjective(objectiveIndex, true); }); row.Controls.Add(focusObjective);
+            guideButton = Button("拾取指引", delegate { ShowPickupGuide(); }); row.Controls.Add(guideButton);
             missionCard.Controls.Add(row, 0, 4);
         }
         private static void StyleCardLabel(Label label, Color ink, int height)
@@ -342,11 +368,70 @@ namespace TarkovLocator
             if (point == null && !String.IsNullOrWhiteSpace(record.summary)) tips.SetToolTip(missionObjective, record.summary);
             else tips.SetToolTip(missionObjective, missionObjective.Text);
             missionXYZ.Text = point == null ? "—   无可标注坐标" : FormatXYZ(point);
+            shownGuide = guideCatalog.ForPoint(point);
+            guideButton.Visible = shownGuide != null;
+            guideButton.Text = shownGuide != null && !String.IsNullOrWhiteSpace(shownGuide.image) ? "位置参考图" : "拾取指引";
             missionPosition.Text = (hasPoint ? (objectiveIndex + 1).ToString() : "0") + " / " + missionMapPoints.Length;
             prevObjective.Enabled = hasPoint && objectiveIndex > 0; nextObjective.Enabled = hasPoint && objectiveIndex + 1 < missionMapPoints.Length;
             focusObjective.Enabled = hasPoint;
-            if (focus && hasPoint) canvas.FocusObjective(projection, objectiveIndex + 1);
+            if (focus && hasPoint)
+            {
+                if (point.y.HasValue && displayedMap != null)
+                {
+                    MapFloor floor = floorCatalog.Match(displayedMap.id, point.x.Value, point.y.Value, point.z.Value);
+                    if (floor != null) { objectiveFloorPreview = true; SetFloorImage(floor); }
+                }
+                canvas.FocusObjective(projection, objectiveIndex + 1);
+            }
             else if (hasPoint) canvas.HighlightObjective(projection, objectiveIndex + 1);
+        }
+        private void ShowPickupGuide()
+        {
+            if (shownGuide == null) return;
+            using (var form = new PickupGuideForm(shownGuide, dataDir)) { form.TopMost = TopMost; form.ShowDialog(this); }
+        }
+        private void ShowFloors(Control anchor)
+        {
+            var menu = CreateViewMenu();
+            var automatic = new ToolStripMenuItem("自动楼层 · 按新截图的 X / Y / Z") { Checked = manualFloorId == null };
+            automatic.Click += delegate { manualFloorId = null; objectiveFloorPreview = false; RefreshFloor(); };
+            menu.Items.Add(automatic);
+            FloorMap map = floorCatalog.ForMap(displayedMap == null ? null : displayedMap.id);
+            if (map != null)
+            {
+                menu.Items.Add(new ToolStripSeparator());
+                foreach (MapFloor floor in map.floors)
+                {
+                    MapFloor selected = floor;
+                    var item = new ToolStripMenuItem(floor.name + (!floor.HasAutomaticBounds ? " · 手动" : "")) { Checked = shownFloor == floor };
+                    item.Click += delegate { manualFloorId = selected.id; objectiveFloorPreview = false; SetFloorImage(selected); };
+                    menu.Items.Add(item);
+                }
+            }
+            else menu.Items.Add(new ToolStripMenuItem("当前地图仅有主楼层") { Enabled = false });
+            menu.Show(anchor, new Point(0, anchor.Height));
+        }
+        private void RefreshFloor()
+        {
+            FloorMap map = floorCatalog.ForMap(displayedMap == null ? null : displayedMap.id);
+            MapFloor floor = null;
+            if (map != null)
+            {
+                floor = manualFloorId == null ? null : map.floors.FirstOrDefault(f => f.id == manualFloorId);
+                if (floor == null && current != null && displayedMap.Contains(current)) floor = floorCatalog.Match(map.mapId, current.X, current.Y, current.Z);
+                if (floor == null) floor = map.floors.First(f => f.id == map.defaultFloorId);
+            }
+            SetFloorImage(floor);
+        }
+        private void SetFloorImage(MapFloor floor)
+        {
+            shownFloor = floor;
+            string image = displayedMap == null ? null : floor == null ? displayedMap.image : floor.image;
+            if (image != loadedMapImage)
+            { loadedMapImage = image; canvas.LoadMap(displayedMap, dataDir, image, true); }
+            floorButton.Text = floor == null ? "主层 ▾" : (objectiveFloorPreview ? "目标 · " : manualFloorId == null ? "自动 · " : "手动 · ") + floor.name + " ▾";
+            tips.SetToolTip(floorButton, floor == null ? "当前地图仅有主楼层" : floor.note ?? "楼层根据最新截图更新，手动切层可随时恢复自动。");
+            RefreshCompactBar();
         }
         private static string FormatXYZ(MapPoint point)
         { return String.Format(System.Globalization.CultureInfo.InvariantCulture, "X {0:F2}    Y {1}    Z {2:F2}", point.x, point.y.HasValue ? point.y.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) : "—", point.z); }
@@ -436,13 +521,14 @@ namespace TarkovLocator
             }
             if (m != displayedMap)
             {
-                displayedMap = m; canvas.LoadMap(m, dataDir);
+                displayedMap = m; manualFloorId = null; objectiveFloorPreview = false; shownFloor = null; loadedMapImage = null; canvas.LoadMap(m, dataDir);
                 canvas.SetPoints(pointCatalog.ForMap(m == null ? null : m.id));
                 taskPicker.SetOptions(missions.ForMap(m == null ? null : m.id), activeMissionId);
                 activeMissionId = taskPicker.SelectedId; objectiveIndex = 0;
                 tasksButton.Text = activeMissionId == null ? "本图任务" : "本图任务 · 1";
                 RefreshLayerCounts();
             }
+            if (!objectiveFloorPreview) RefreshFloor();
             browseMapButton.Text = m == null ? "地图 ▾" : m.name.Split(' ')[0] + " ▾";
             mapHeading.Text = m == null ? "地图视图" : m.name + (activeMissionId == null ? "   /   浏览地图" : "   /   已叠加任务地点");
             mapHeading.ForeColor = activeMissionId == null ? DesktopStyle.Muted : DesktopStyle.Accent;
@@ -471,14 +557,14 @@ namespace TarkovLocator
         }
         private void ApplyFix(PositionFix fix, string kind)
         {
-            current = fix;
+            current = fix; objectiveFloorPreview = false;
             sourceLabel.Text = kind + " · " + fix.Source; tips.SetToolTip(sourceLabel, sourceLabel.Text); SelectMap();
         }
         private void UpdateStatus()
         {
             MapDefinition m = displayedMap;
             if (!String.IsNullOrEmpty(canvas.ImageError)) { status.Text = canvas.ImageError; return; }
-            string prefix = clickThrough ? "鼠标穿透中 · Ctrl+Alt+L 恢复  |  " : "";
+            string prefix = clickThrough ? "鼠标穿透中 · " + (hotkeyClick ? clickRecoveryKey + " 恢复" : "通知区右键恢复") + "  |  " : "";
             if (current == null) { status.Text = prefix + (monitorMessage ?? "等待带坐标的截图"); return; }
             string locationMessage = (m != null && !m.Contains(current) ? "坐标不在所选地图边界内，请手动切换地图。" : "定位为截图时刻，移动后请再次截图。") + "  " + current.ObservedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss");
             status.Text = prefix + (String.IsNullOrEmpty(monitorMessage) ? "" : monitorMessage + " | ") + (mapMessage ?? "") + (m == null ? "" : locationMessage) + (String.IsNullOrEmpty(cleanupMessage) ? "" : "   ·   " + cleanupMessage);
@@ -618,43 +704,122 @@ namespace TarkovLocator
         private void ToggleVisible() { if (Visible && WindowState != FormWindowState.Minimized) Hide(); else RestoreWindow(); }
         private void ToggleClickThrough()
         {
-            if (!clickThrough && !hotkeyClick) { status.Text = "Ctrl+Alt+L 快捷键被占用，暂不启用鼠标穿透。"; return; }
-            clickThrough = !clickThrough;
-            ApplyClickStyle();
-            if (clickThrough) { tray.BalloonTipTitle = "鼠标穿透已开启"; tray.BalloonTipText = "Ctrl+Alt+L 解除穿透；Ctrl+Alt+M 显示/隐藏。"; tray.ShowBalloonTip(3500); }
+            bool enabling = !clickThrough;
+            bool canRestoreFromTray = tray.Visible && tray.ContextMenuStrip != null;
+            if (enabling && !hotkeyClick && !canRestoreFromTray)
+            {
+                ShowOverlayNotice("暂未开启鼠标穿透", "恢复快捷键被占用，且通知区图标不可用。请先关闭占用快捷键的旧版窗口，再试一次。");
+                return;
+            }
+            if (enabling && !hotkeyClick && !smoke)
+            {
+                MessageBox.Show(this, "恢复快捷键均被其他程序占用。本次可从 Windows 通知区右键 Field Atlas 图标，选择“关闭鼠标穿透并恢复窗口”。", "鼠标穿透恢复方式", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            clickThrough = enabling;
+            if (!ApplyClickStyle()) { RefreshCompactBar(); return; }
+            ShowOverlayNotice(clickThrough ? "鼠标穿透已开启" : "鼠标交互已恢复", RecoveryInstructions());
             RefreshCompactBar(); UpdateStatus();
         }
         private void RegisterOverlayKeys()
         {
             if (registeredHandle != Handle)
             {
+                UnregisterOverlayKeys();
                 registeredHandle = Handle;
                 hotkeyVisible = RegisterHotKey(Handle, 1, 0x4003, (uint)Keys.M);
-                hotkeyClick = RegisterHotKey(Handle, 2, 0x4003, (uint)Keys.L);
+                uint[] modifiers = { 0x4003, 0x4007, 0x4006 };
+                Keys[] keys = { Keys.L, Keys.L, Keys.F10 };
+                string[] names = { "Ctrl+Alt+L", "Ctrl+Alt+Shift+L", "Ctrl+Shift+F10" };
+                for (int i = 0; i < keys.Length && !hotkeyClick; i++)
+                    if (RegisterHotKey(Handle, 2, modifiers[i], (uint)keys[i])) { hotkeyClick = true; clickRecoveryKey = names[i]; }
             }
             if (clickThrough)
             {
-                if (!hotkeyClick) clickThrough = false;
+                if (!hotkeyClick && !tray.Visible) clickThrough = false;
                 ApplyClickStyle();
             }
+            if (visibilityMenuItem != null) visibilityMenuItem.Text = "显示 / 隐藏" + (hotkeyVisible ? "  Ctrl+Alt+M" : "（快捷键被占用）");
+            if (recoveryMenuItem != null) recoveryMenuItem.Text = "关闭鼠标穿透并恢复窗口" + (hotkeyClick ? "  " + clickRecoveryKey : "（托盘恢复）");
+            tips.SetToolTip(compactBar, RecoveryInstructions());
             RefreshCompactBar();
         }
-        private void ApplyClickStyle()
+        private void UnregisterOverlayKeys()
         {
+            if (registeredHandle != IntPtr.Zero)
+            {
+                UnregisterHotKey(registeredHandle, 1); UnregisterHotKey(registeredHandle, 2);
+            }
+            registeredHandle = IntPtr.Zero; hotkeyVisible = hotkeyClick = false; clickRecoveryKey = null;
+        }
+        private string RecoveryInstructions()
+        {
+            return (hotkeyClick ? clickRecoveryKey + " 解除穿透" : "通知区右键 Field Atlas → 关闭鼠标穿透并恢复窗口") +
+                (hotkeyVisible ? "；Ctrl+Alt+M 显示/隐藏。" : "；显隐快捷键被占用，可使用通知区菜单。");
+        }
+        private void ShowOverlayNotice(string title, string message)
+        {
+            status.Text = message;
+            if (smoke) return;
+            if (tray.Visible)
+            {
+                tray.BalloonTipTitle = title; tray.BalloonTipText = message; tray.ShowBalloonTip(6000);
+            }
+            else if (compact) MessageBox.Show(this, message, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        private bool ApplyClickStyle()
+        {
+            if (!IsHandleCreated) return false;
+            bool desired = clickThrough;
+            ClearNativeError(0);
             int style = GetWindowLong(Handle, -20);
-            SetWindowLong(Handle, -20, clickThrough ? style | 0x80000 | 0x20 : style & ~0x20);
-            if (clickThrough) SetLayeredWindowAttributes(Handle, 0, (byte)Math.Round(Opacity * 255), 2);
+            int error = Marshal.GetLastWin32Error();
+            if (style == 0 && error != 0) return ClickStyleFailed(style, desired, error, false);
+            int next = desired ? style | 0x80000 | 0x20 : style & ~0x20;
+            ClearNativeError(0);
+            int previous = SetWindowLong(Handle, -20, next);
+            error = Marshal.GetLastWin32Error();
+            if (previous == 0 && error != 0) return ClickStyleFailed(style, desired, error, false);
+            if (desired && !SetLayeredWindowAttributes(Handle, 0, (byte)Math.Round(Opacity * 255), 2))
+                return ClickStyleFailed(style, desired, Marshal.GetLastWin32Error(), true);
+            if (!SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0037))
+                return ClickStyleFailed(style, desired, Marshal.GetLastWin32Error(), true);
+            int actual = GetWindowLong(Handle, -20);
+            if (((actual & 0x20) != 0) != desired) return ClickStyleFailed(style, desired, 0, true);
+            return true;
+        }
+        private bool ClickStyleFailed(int oldStyle, bool desired, int error, bool restoreStyle)
+        {
+            if (restoreStyle)
+            {
+                SetWindowLong(Handle, -20, oldStyle);
+                SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0037);
+            }
+            clickThrough = (GetWindowLong(Handle, -20) & 0x20) != 0;
+            ShowOverlayNotice("窗口交互样式未完成", (desired ? "鼠标穿透未开启。" : "鼠标穿透尚未解除。") + "Windows 错误 " + error + "。" + RecoveryInstructions());
+            return false;
         }
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == 0x0312) { if (m.WParam.ToInt32() == 1) ToggleVisible(); if (m.WParam.ToInt32() == 2) ToggleClickThrough(); }
+            if (m.Msg == 0x0312)
+            {
+                if (m.WParam.ToInt32() == 1) ToggleVisible();
+                if (m.WParam.ToInt32() == 2) ToggleClickThrough();
+                return;
+            }
+            if (m.Msg == 0x0084 && clickThrough) { m.Result = new IntPtr(-1); return; }
             base.WndProc(ref m);
+        }
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            // Unregister against the old live HWND before WinForms destroys/recreates it.
+            UnregisterOverlayKeys();
+            base.OnHandleDestroyed(e);
         }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             closing = true; timer.Stop(); if (watcher != null) watcher.Dispose();
             if (cleanup != null) cleanup.Stop();
-            UnregisterHotKey(Handle, 1); UnregisterHotKey(Handle, 2); tray.Visible = false; tray.Dispose(); tips.Dispose();
+            UnregisterOverlayKeys(); tray.Visible = false; tray.Dispose(); tips.Dispose();
             if (!smoke)
             {
                 MapDefinition selected = mapSelect.SelectedItem as MapDefinition;
@@ -724,6 +889,32 @@ namespace TarkovLocator
                     taskPicker.SetSelected(null); DrawSmokeCanvas();
                     if (canvas.RenderedTaskPointCount != 0 || displayedMap.id != "factory" || canvas.RenderedExtractLabelCount == 0) throw new Exception("Clearing task disturbed the current map");
                     checks.Add("PASS per-map results, no-coordinate exclusion, and a single task overlaid on the same Factory/Customs map");
+                    mapSelect.SelectedItem = maps.First(m => m.id == "interchange");
+                    ParseInput("0,30,0"); DrawSmokeCanvas();
+                    if (shownFloor == null || shownFloor.id != "first") throw new Exception("Interchange screenshot did not select first mall floor");
+                    ParseInput("0,38,0"); DrawSmokeCanvas();
+                    if (shownFloor == null || shownFloor.id != "second") throw new Exception("Interchange screenshot did not select upper mall floor");
+                    if (!String.IsNullOrWhiteSpace(previewPath)) using (Bitmap bitmap = new Bitmap(root.Width, root.Height))
+                    { root.DrawToBitmap(bitmap, root.ClientRectangle); bitmap.Save(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(previewPath)), "TarkovLocator-v1.6-floors.png"), System.Drawing.Imaging.ImageFormat.Png); }
+                    ParseInput("500,38,0"); DrawSmokeCanvas();
+                    if (shownFloor.id != "ground") throw new Exception("Outdoor Interchange position was mistaken for mall floor");
+                    manualFloorId = "second"; RefreshFloor(); ParseInput("0,20,0");
+                    if (shownFloor.id != "second") throw new Exception("Manual floor was overwritten by a screenshot");
+                    manualFloorId = null; RefreshFloor();
+                    if (shownFloor.id != "ground") throw new Exception("Return to automatic floor failed");
+                    checks.Add("PASS Interchange X/Y/Z indoor automatic floors, outdoor fallback and manual override");
+                    mapSelect.SelectedItem = maps.First(m => m.id == "factory");
+                    TaskOption pickup = missions.ForMap("factory").First(t => t.Id == "597a0e5786f77426d66c0636");
+                    taskPicker.SetSelected(pickup.Id);
+                    if (!guideButton.Visible || shownGuide == null) throw new Exception("Factory syringe text guide did not appear");
+                    using (var guide = new PickupGuideForm(shownGuide, dataDir))
+                    {
+                        guide.Show();
+                        using (Bitmap image = new Bitmap(guide.Width, guide.Height)) guide.DrawToBitmap(image, guide.ClientRectangle);
+                        guide.Close();
+                    }
+                    taskPicker.SetSelected(null);
+                    checks.Add("PASS reliable pickup objective shows optional text guide and opens without image");
                     if (!String.IsNullOrWhiteSpace(previewPath))
                     {
                         mapSelect.SelectedItem = maps.First(m => m.id == "customs");
@@ -787,7 +978,7 @@ namespace TarkovLocator
                     if (TopMost || (GetWindowLong(Handle, -20) & 0x8) != 0) throw new Exception("TopMost toggle mismatch");
                     top.Checked = true;
                     checks.Add("PASS native always-on-top default and toggle");
-                    checks.Add("PASS window/controls instantiated; hotkeys " + hotkeyVisible + "/" + hotkeyClick);
+                    checks.Add("PASS window/controls instantiated; hotkeys " + hotkeyVisible + "/" + hotkeyClick + "; recovery=" + (clickRecoveryKey ?? "tray"));
                     Directory.CreateDirectory(fixture);
                     mapSelect.SelectedIndex = 0;
                     SetFolder(fixture);

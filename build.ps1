@@ -6,7 +6,7 @@ $out = [IO.Path]::GetFullPath($OutputDirectory)
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (!(Test-Path -LiteralPath $compiler)) { $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 if (!(Test-Path -LiteralPath $compiler)) { throw '.NET Framework 4.x C# compiler not found.' }
-$sources = @('Core.cs', 'MapPoints.cs', 'MissionCatalog.cs', 'MapCanvas.cs', 'DesktopStyle.cs', 'BrandMark.cs', 'TaskPicker.cs', 'CompactToolbar.cs', 'ShotCleanup.cs', 'MainForm.cs', 'Program.cs', 'Tests.cs') | ForEach-Object { Join-Path $root $_ }
+$sources = @('Core.cs', 'MapPoints.cs', 'MissionCatalog.cs', 'FloorCatalog.cs', 'PickupGuides.cs', 'MapCanvas.cs', 'DesktopStyle.cs', 'BrandMark.cs', 'TaskPicker.cs', 'CompactToolbar.cs', 'ShotCleanup.cs', 'MainForm.cs', 'Program.cs', 'Tests.cs') | ForEach-Object { Join-Path $root $_ }
 $flags = @('/nologo','/target:winexe','/platform:anycpu','/optimize+','/codepage:65001','/utf8output','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll')
 $bootstrap = Join-Path $out 'FieldAtlas.BrandBuild.exe'
 $assets = Join-Path $out 'brand'

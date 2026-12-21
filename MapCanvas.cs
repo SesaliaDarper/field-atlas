@@ -35,8 +35,10 @@ namespace TarkovLocator
         private static readonly Color LabelInkShadow = Color.FromArgb(12, 18, 22);
         private readonly ToolTip pointTip = new ToolTip { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 15000, ReshowDelay = 100 };
         private ProjectedPoint hoveredPoint;
-        private sealed class PointHit { public ProjectedPoint Point; public float X, Y, AnchorX, AnchorY; public int Number; }
+        private sealed class PointHit { public ProjectedPoint Point; public float X, Y, AnchorX, AnchorY; public int Number; public Rectangle GuideBounds; }
         public event Action<ProjectedPoint> ObjectiveClicked;
+        public event Action<ProjectedPoint> GuideClicked;
+        public Func<MapPoint, bool> HasGuide;
         private sealed class PointLabel { public PointHit Hit; public Rectangle Box; public string Text; }
         public bool Follow = true;
         public bool Compact { get; set; }
@@ -52,15 +54,17 @@ namespace TarkovLocator
             TabStop = true;
         }
         public void LoadMap(MapDefinition value, string dataDir)
+        { LoadMap(value, dataDir, value == null ? null : value.image, false); }
+        public void LoadMap(MapDefinition value, string dataDir, string image, bool preserveView)
         {
             if (mapImage != null) { mapImage.Dispose(); mapImage = null; }
             map = value; ImageError = "";
             try
             {
-                if (map != null) using (Image source = Image.FromFile(Path.Combine(dataDir, map.image))) mapImage = new Bitmap(source);
+                if (map != null) using (Image source = Image.FromFile(Path.Combine(dataDir, image ?? map.image))) mapImage = new Bitmap(source);
             }
             catch (Exception ex) { ImageError = "底图加载失败：" + ex.Message; }
-            ResetView();
+            if (!preserveView) ResetView(); else Invalidate();
         }
         public void SetFix(PositionFix value)
         {
@@ -119,6 +123,8 @@ namespace TarkovLocator
             if (!dragging || e.Button != MouseButtons.Left) return;
             dragging = false; Capture = false;
             if (moved) return;
+            PointHit guide = pointHits.LastOrDefault(p => !p.GuideBounds.IsEmpty && p.GuideBounds.Contains(e.Location));
+            if (guide != null && GuideClicked != null) { GuideClicked(guide.Point); return; }
             PointHit hit = NearestPoint(e.Location);
             if (hit == null) return;
             if (hit.Number > 0 && ObjectiveClicked != null) { ObjectiveClicked(hit.Point); return; }
@@ -144,6 +150,8 @@ namespace TarkovLocator
         }
         private PointHit NearestPoint(Point location)
         {
+            PointHit guide = pointHits.LastOrDefault(p => !p.GuideBounds.IsEmpty && p.GuideBounds.Contains(location));
+            if (guide != null) return guide;
             for (int n = pointLabels.Count - 1; n >= 0; n--) if (pointLabels[n].Box.Contains(location)) return pointLabels[n].Hit;
             PointHit best = null; float distance = 12 * 12;
             foreach (PointHit hit in pointHits)
@@ -327,6 +335,13 @@ namespace TarkovLocator
                     if (selected) g.DrawEllipse(ring, hit.X - r - 4, hit.Y - r - 4, (r + 4) * 2, (r + 4) * 2);
                     g.FillEllipse(selected ? selectedFill : fill, hit.X - r, hit.Y - r, r * 2, r * 2);
                     TextRenderer.DrawText(g, hit.Number.ToString(), labelFont, new Rectangle((int)hit.X - 11, (int)hit.Y - 9, 22, 18), Color.FromArgb(26, 20, 41), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    if (HasGuide != null && HasGuide(hit.Point.Point))
+                    {
+                        hit.GuideBounds = new Rectangle((int)(hit.X + r - 3), (int)(hit.Y - r - 10), 15, 15);
+                        using (Brush badge = new SolidBrush(Color.FromArgb(23, 31, 40))) g.FillEllipse(badge, hit.GuideBounds);
+                        using (Pen border = new Pen(DesktopStyle.Accent)) g.DrawEllipse(border, hit.GuideBounds);
+                        TextRenderer.DrawText(g, "?", compactLabelFont, hit.GuideBounds, DesktopStyle.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    }
                 }
             }
         }

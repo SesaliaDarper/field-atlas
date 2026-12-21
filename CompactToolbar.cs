@@ -11,6 +11,10 @@ namespace TarkovLocator
         private readonly ToolTip tips = new ToolTip { ShowAlways = true, InitialDelay = 250, ReshowDelay = 100 };
         private readonly Font face = DesktopStyle.Face(9);
         private readonly ToolButton map, pin, pass, center, expand;
+        private string recoveryText = "Ctrl+Alt+L 恢复";
+        private string floorText;
+        public void SetRecoveryKey(string text) { recoveryText = text ?? "系统托盘恢复"; }
+        public void SetFloor(string text) { floorText = text; }
 
         public event EventHandler MapClicked;
         public event EventHandler TopClicked;
@@ -48,9 +52,9 @@ namespace TarkovLocator
             pass.SetActive(passthrough);
             center.Enabled = hasFix;
 
-            tips.SetToolTip(map, "选择地图 · " + name);
+            tips.SetToolTip(map, "选择地图 · " + name + (String.IsNullOrWhiteSpace(floorText) ? "" : "\n" + floorText + "\n右键工具栏切换楼层"));
             string pinTip = top ? "置顶已开启，点击关闭" : "置顶已关闭，点击开启";
-            string passTip = passthrough ? "鼠标穿透已开启 · Ctrl+Alt+L 恢复" : "开启鼠标穿透 · Ctrl+Alt+L 恢复";
+            string passTip = (passthrough ? "鼠标穿透已开启 · " : "开启鼠标穿透 · ") + recoveryText;
             pin.AccessibleName = pinTip;
             pass.AccessibleName = passTip;
             tips.SetToolTip(pin, pinTip);

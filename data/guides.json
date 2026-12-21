@@ -1,0 +1,64 @@
+{
+  "guides": [
+    {
+      "taskId": "5936da9e86f7742d65037edf",
+      "objectiveName": "Locate and obtain the bronze pocket watch on Customs",
+      "mapId": "customs",
+      "title": "背景调查——铜怀表",
+      "text": "Wiki 提到怀表有两个可能位置：Arseny 的房间，或施工区域的油罐车。常见路线是用 Machinery key 打开油罐车驾驶室左侧车门；怀表在驾驶座脚部附近。另一份攻略把 Machinery key 的线索指向三层宿舍 205 室的夹克口袋。205 室是找钥匙的线索，不代表怀表必定在那里。",
+      "image": null,
+      "sourceUrl": "https://escapefromtarkov.fandom.com/wiki/Background_Check",
+      "imageCredit": null
+    },
+    {
+      "taskId": "59674eb386f774539f14813a",
+      "objectiveName": "Locate and obtain the valuable folder in Tarcone director's office on Customs",
+      "mapId": "customs",
+      "title": "往事速递——海关取件",
+      "text": "文件在海关（Customs）大型红色 Paradigm 仓库二楼的 Tarcone 主管办公室；该仓库靠近车库一带。办公室门需要 Tarcone Director's office key。此处仅说明取件地点；Factory 的放置目标是后续独立步骤。",
+      "image": null,
+      "sourceUrl": "https://escapefromtarkov.fandom.com/wiki/Delivery_From_the_Past",
+      "imageCredit": null
+    },
+    {
+      "taskId": "5979f9ba86f7740f6c3fe9f2",
+      "objectiveName": "Locate and obtain any information about the deputy chief’s past life on Customs",
+      "mapId": "customs",
+      "title": "化学品 - 1——Secure Folder 0013",
+      "text": "Wiki 将海关（Customs）Boiler Tanks 区域的一节火车车厢列为 Secure Folder 0013 的刷新区域，车厢内有多个候选位置；应搜索整节车厢，不要认定某个固定架子或坐标。该任务还关联其他调查证据／路线；此说明仅针对文件夹拾取，不表示所有目标都在车厢内。",
+      "image": null,
+      "sourceUrl": "https://escapefromtarkov.fandom.com/wiki/Chemical_-_Part_1",
+      "imageCredit": null
+    },
+    {
+      "taskId": "597a0b2986f77426d66c0633",
+      "objectiveName": "Locate and obtain any information that could help with the investigation on Customs",
+      "mapId": "customs",
+      "title": "化学品 - 2——宿舍 220 室",
+      "text": "前往海关（Customs）三层宿舍的 220 室。任务证据包括架子上的密封信，以及笔记本电脑里的 Sliderkey Secure Flash drive。进入 220 室需要对应钥匙；检查这两处证据位置。来源并未将这个较宽泛的目标限定为唯一物品或单一拾取点。",
+      "image": null,
+      "sourceUrl": "https://escapefromtarkov.fandom.com/wiki/Chemical_-_Part_2",
+      "imageCredit": null
+    },
+    {
+      "taskId": "597a0e5786f77426d66c0636",
+      "objectiveName": "Locate and obtain the chemical syringe on Factory",
+      "mapId": "factory",
+      "title": "化学品 - 3——装有化学品的注射器",
+      "text": "在 Factory 办公室区域搜索。Wiki 的地点说明指向一扇可破门进入的房间；注射器塞在文件柜半开抽屉的左侧。可用“办公室、可破坏的门、文件柜抽屉”辨认室内位置；地图改版可能影响接近路线，不要据此推断楼层坐标。",
+      "image": null,
+      "sourceUrl": "https://escapefromtarkov.fandom.com/wiki/Chemical_-_Part_3",
+      "imageCredit": null
+    },
+    {
+      "taskId": "5979eee086f774311955e614",
+      "objectiveName": "Locate and obtain the golden Zibbo lighter from Dorm room 303 on Customs",
+      "mapId": "customs",
+      "title": "金色失物——镀金 Zibbo 打火机",
+      "text": "前往海关（Customs）三层宿舍 303 室。Wiki 图片说明和攻略文字均将镀金 Zibbo 打火机标在该房间的桌子上。303 室是物品拾取点；之后的藏匿目标位于拖车停车区旁上锁的便携式小屋，二者不要混淆。",
+      "image": null,
+      "sourceUrl": "https://escapefromtarkov.fandom.com/wiki/Golden_Swag",
+      "imageCredit": null
+    }
+  ]
+}

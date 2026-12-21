@@ -98,6 +98,21 @@ namespace TarkovLocator
                 MissionCatalog missions = new MissionCatalog(data, maps, pointCatalog);
                 Check(missions.Options.Length > taskGroups.Length && missions.Options.Count(o => o.PointCount > 0) == taskGroups.Length && missions.Options.Sum(o => o.PointCount) == taskPoints.Length, "global catalog includes all coordinate and no-coordinate tasks");
                 Check(maps.Count(m => m.Contains(new PositionFix { X = 0, Z = 0 })) > 1, "origin must not silently choose between overlapping maps");
+                FloorCatalog floors = FloorCatalog.Load(data);
+                Check(floors.Match("interchange", 0, 24.99, 0).id == "ground" && floors.Match("interchange", 0, 25, 0).id == "first" && floors.Match("interchange", 0, 34, 0).id == "second", "Interchange height boundaries match parking / mall floors");
+                Check(floors.Match("interchange", 500, 38, 0).id == "ground", "Interchange outdoor height must not select the mall upper floor");
+                Check(floors.Match("factory", 0, -2, 0).id == "basement" && floors.Match("factory", 0, 4, 0).id == "second" && floors.Match("factory", 0, 6, 0).id == "third", "Factory basement and above-ground heights");
+                Check(floors.Match("reserve", -100, -8, 0).id == "bunkers" && floors.Match("reserve", 250, -8, 200).id == "ground", "Reserve regional bunker bounds do not become a global height cutoff");
+                foreach (MapDefinition map in maps)
+                {
+                    FloorMap fm = floors.ForMap(map.id); if (fm == null) continue;
+                    foreach (MapFloor floor in fm.floors)
+                        using (Image image = Image.FromFile(Path.Combine(data, floor.image)))
+                        using (Image main = Image.FromFile(Path.Combine(data, map.image))) Check(image.Width == main.Width && image.Height == main.Height, "floor image matches calibrated canvas " + map.id + "/" + floor.id);
+                }
+                PickupGuideCatalog guides = PickupGuideCatalog.Load(data);
+                Check(taskPoints.Count(point => guides.ForPoint(point) != null) >= 6, "pickup text guides link to real objective IDs and English aliases");
+                Check(taskPoints.Where(point => point.taskId == "597a0f5686f774273b74f676").All(point => guides.ForPoint(point) == null), "non-pickup Chemical 4 has no misleading pickup guide");
             }
             catch (Exception ex) { results.Add("FAIL unhandled: " + ex); }
             int failures = results.Count(s => s.StartsWith("FAIL"));

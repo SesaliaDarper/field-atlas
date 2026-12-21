@@ -1,9 +1,13 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$stage = Join-Path $root 'release-v1.5'
+$stage = Join-Path $root 'release-v1.6'
 & (Join-Path $root 'build.ps1') -OutputDirectory $stage
 $exe = Join-Path $stage 'TarkovLocator.exe'
-$runtime = @('data/maps.json','data/poi.json','data/tasks.json')
+$runtime = @('data/maps.json','data/poi.json','data/tasks.json','data/floors.json','data/guides.json')
+$floorFiles = @((Get-Content -LiteralPath (Join-Path $root 'data/floors.json') -Raw -Encoding UTF8 | ConvertFrom-Json).maps | ForEach-Object { $_.floors } | ForEach-Object { 'data/' + $_.image } | Sort-Object -Unique)
+$runtime += $floorFiles
+$guideData = Get-Content -LiteralPath (Join-Path $root 'data/guides.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$runtime += @($guideData.guides | Where-Object image | ForEach-Object { 'data/' + $_.image })
 $runtime += (Get-Content -LiteralPath (Join-Path $root 'data/maps.json') -Raw -Encoding UTF8 | ConvertFrom-Json).maps | ForEach-Object { 'data/' + $_.image }
 foreach ($relative in $runtime) {
     $target = Join-Path $stage $relative
@@ -26,17 +30,19 @@ Test-Locator $exe
 Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
 $files = @(
     'TarkovLocator.exe', 'README.md', 'MAP-SOURCES.md', 'POI-SOURCES.md', 'test-results.txt', 'smoke-results.txt', 'brand/FieldAtlas-logo.png', 'brand/FieldAtlas.ico',
-    'Core.cs', 'MapPoints.cs', 'MissionCatalog.cs', 'MainForm.cs', 'MapCanvas.cs', 'DesktopStyle.cs', 'BrandMark.cs', 'TaskPicker.cs', 'CompactToolbar.cs', 'ShotCleanup.cs', 'Program.cs', 'Tests.cs', 'build.ps1', 'package.ps1',
-    'tools/fetch-maps.ps1', 'tools/fetch-pois.ps1', 'data/maps.json', 'data/poi.json', 'data/tasks.json', 'data/validation.json',
+    'Core.cs', 'MapPoints.cs', 'MissionCatalog.cs', 'FloorCatalog.cs', 'PickupGuides.cs', 'MainForm.cs', 'MapCanvas.cs', 'DesktopStyle.cs', 'BrandMark.cs', 'TaskPicker.cs', 'CompactToolbar.cs', 'ShotCleanup.cs', 'Program.cs', 'Tests.cs', 'build.ps1', 'package.ps1',
+    'tools/fetch-maps.ps1', 'tools/fetch-pois.ps1', 'tools/fetch-floors.ps1', 'tools/fetch-guides.ps1', 'FLOOR-SOURCES.md', 'GUIDE-SOURCES.md', 'data/floors.json', 'data/guides.json', 'data/maps.json', 'data/poi.json', 'data/tasks.json', 'data/validation.json',
     'data/sources/upstream-maps.json', 'data/sources/LICENSE-tarkov-dev.txt', 'data/sources/svg-LICENSE.md', 'data/sources/svg-README.md'
 )
 $files += (Get-Content -LiteralPath (Join-Path $root 'data/maps.json') -Raw -Encoding UTF8 | ConvertFrom-Json).maps | ForEach-Object { 'data/' + $_.image }
+$files += @($floorFiles | Where-Object { $_ -notin $files })
+$files += @($guideData.guides | Where-Object image | ForEach-Object { 'data/' + $_.image })
 $files += @('docs/USAGE.md','docs/assets/logo.png','docs/assets/desktop.png','docs/assets/compact.png','NOTICE.md','CONTRIBUTING.md')
 foreach ($file in $files) {
     $base = if ($file -in @('TarkovLocator.exe','test-results.txt','smoke-results.txt') -or $file.StartsWith('brand/')) { $stage } else { $root }
     if (!(Test-Path -LiteralPath (Join-Path $base $file) -PathType Leaf)) { throw "Missing release file: $file" }
 }
-$output = Join-Path $root 'TarkovLocator-Windows-v1.5.zip'
+$output = Join-Path $root 'TarkovLocator-Windows-v1.6.zip'
 $stream = [IO.File]::Open($output, [IO.FileMode]::Create)
 try {
     $archive = New-Object IO.Compression.ZipArchive($stream, [IO.Compression.ZipArchiveMode]::Create, $true)
